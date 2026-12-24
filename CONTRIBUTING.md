@@ -13,8 +13,9 @@ from logs, configuration, screenshots, and examples. Use placeholder domains and
 ## Development setup
 
 Install current stable Rust with `rustfmt` and Clippy. The frontend toolchain is Node.js 22 and the
-pnpm version declared in `web/package.json`. Backend tests use temporary SQLite files and loopback
-servers; no external services or environment variables are required.
+pnpm version declared in `web/package.json`. Commit-message tooling is isolated in `tools/commitlint`
+and uses the same pnpm version. Backend tests use temporary SQLite files and loopback servers; no
+external services or environment variables are required.
 
 Create a focused branch from `main`. A `type/short-description` name such as
 `fix/base64-padding` is recommended, but branch names are not CI-enforced.
@@ -55,8 +56,9 @@ Fall back to the standard padded alphabet before rejecting the payload so
 existing Just My Socks subscriptions continue to refresh.
 ```
 
-The `commitlint` check validates PR commits and direct pushes to `main`. The `pr-title` check
-validates PR titles; edit the title to rerun it after a failure.
+The `commitlint` check validates the full local Git range for PR commits and direct pushes to
+`main`. The `pr-title` check pipes the PR title through the same commitlint configuration, so a
+squash title cannot pass PR review and then fail on `main`. Edit the title to rerun `pr-title`.
 
 ## Verification
 
@@ -72,6 +74,8 @@ the repository root unless a command says otherwise.
 | | `pnpm build` in `web/` |
 | API contracts or embedded assets | Both Rust and frontend checks |
 | Documentation or templates only | `git diff --check` and inspect the affected rendered surface |
+| Commit tooling or conventions | `pnpm install --frozen-lockfile` in `tools/commitlint` |
+| | `pnpm exec commitlint --from origin/main --to HEAD` in `tools/commitlint` |
 | Workflows | Validate workflow syntax and run the checks affected by the workflow change |
 
 For a release build, run `pnpm build` in `web/` first, then `cargo build --release --locked` at the
@@ -99,12 +103,12 @@ during review; squash fixups before merging when they would obscure the final hi
 
 - `.github/workflows/ci.yml` runs the `backend` and `frontend` jobs for PRs and pushes to `main`.
 - `.github/workflows/commits.yml` runs `commitlint` on PRs and pushes, and `pr-title` on PRs.
+- Commit and title checks use the locked CLI in `tools/commitlint`, not a mutable container image.
 - Actions are pinned to full commit SHAs and tokens have read-only permissions. Preserve these
   constraints and lockfile-based installs when updating workflows.
 
-Maintainers should require `backend`, `frontend`, `commitlint`, and `pr-title` in the `main` branch
-protection rules after the workflows have run successfully. Do not require the PR-only `pr-title`
-check for direct-push events.
+The `main` branch protection requires `backend`, `frontend`, `commitlint`, and `pr-title`. Do not
+require the PR-only `pr-title` check for direct-push events.
 
 The official sources and adoption decisions behind these rules are recorded in
 [docs/standards/research.md](docs/standards/research.md).

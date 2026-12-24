@@ -5,6 +5,7 @@
 *.db-wal
 .env
 web/node_modules
+tools/commitlint/node_modules
 web/dist
 .cloudflare
 *.log
