@@ -58,7 +58,15 @@ export interface Settings {
   exclude_regex: string;
 }
 
+export interface Profile {
+  username: string;
+  nickname: string;
+  /** Data URL of a small raster image, or "" when unset. */
+  avatar: string;
+}
+
 export interface NodeInfo {
+  id: number | "tailscale";
   tag: string;
   type: string;
   server: string;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type NodeInfo } from "./api";
 import { useI18n } from "./i18n";
 import { Badge, Button, Card, CopyButton, ErrorText } from "./ui";
@@ -9,10 +9,16 @@ export function Nodes() {
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, string>>({});
+  const [detailBusy, setDetailBusy] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState("");
 
   const load = useCallback(async () => {
     const data = await api<{ nodes: NodeInfo[] }>("/api/nodes");
     setNodes(data.nodes);
+    setDetails({});
+    setOpenId(null);
   }, []);
 
   useEffect(() => {
@@ -29,6 +35,27 @@ export function Nodes() {
       setError(err instanceof Error ? err.message : t("nodes.previewFailed"));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function toggleDetail(n: NodeInfo) {
+    const key = String(n.id);
+    setDetailError("");
+    if (openId === key) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(key);
+    if (details[key]) return;
+    setDetailBusy(key);
+    try {
+      const data = await api<{ detail: unknown }>(`/api/nodes/${key}`);
+      setDetails((d) => ({ ...d, [key]: JSON.stringify(data.detail, null, 2) }));
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : t("nodes.detailFailed"));
+      setOpenId(null);
+    } finally {
+      setDetailBusy(null);
     }
   }
 
@@ -55,26 +82,52 @@ export function Nodes() {
                   <th className="py-2 pr-3">{t("nodes.colType")}</th>
                   <th className="py-2 pr-3">{t("nodes.colServer")}</th>
                   <th className="py-2 pr-3">{t("nodes.colSub")}</th>
-                  <th className="py-2">{t("nodes.colState")}</th>
+                  <th className="py-2 pr-3">{t("nodes.colState")}</th>
+                  <th className="py-2">{t("nodes.colDetail")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
                 {nodes.map((n, i) => {
                   const isTailscale = n.type === "tailscale";
+                  const key = String(n.id);
+                  const open = openId === key;
                   return (
-                    <tr key={i}>
-                      <td className="py-2 pr-3 font-medium">{n.tag}</td>
-                      <td className="py-2 pr-3"><Badge kind="muted">{n.type}</Badge></td>
-                      <td className="py-2 pr-3 font-mono text-xs">{isTailscale ? n.server : `${n.server}:${n.server_port}`}</td>
-                      <td className="py-2 pr-3 text-zinc-500">{isTailscale ? t("nodes.tailscale") : n.subscription}</td>
-                      <td className="py-2">
-                        {n.enabled ? <Badge kind="ok">{t("nodes.active")}</Badge> : <Badge kind="muted">{t("nodes.disabled")}</Badge>}
-                      </td>
-                    </tr>
+                    <Fragment key={i}>
+                      <tr>
+                        <td className="py-2 pr-3 font-medium">{n.tag}</td>
+                        <td className="py-2 pr-3"><Badge kind="muted">{n.type}</Badge></td>
+                        <td className="py-2 pr-3 font-mono text-xs">{isTailscale ? n.server : `${n.server}:${n.server_port}`}</td>
+                        <td className="py-2 pr-3 text-zinc-500">{isTailscale ? t("nodes.tailscale") : n.subscription}</td>
+                        <td className="py-2 pr-3">
+                          {n.enabled ? <Badge kind="ok">{t("nodes.active")}</Badge> : <Badge kind="muted">{t("nodes.disabled")}</Badge>}
+                        </td>
+                        <td className="py-2">
+                          <Button variant="secondary" onClick={() => toggleDetail(n)} disabled={detailBusy === key}>
+                            {detailBusy === key ? "…" : open ? t("nodes.hideDetail") : t("nodes.detail")}
+                          </Button>
+                        </td>
+                      </tr>
+                      {open && (
+                        <tr>
+                          <td colSpan={6} className="pb-3">
+                            <div className="rounded-lg bg-zinc-100 p-3 dark:bg-zinc-950">
+                              <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="text-xs text-zinc-500">{t("nodes.detailTitle")}</span>
+                                {details[key] && <CopyButton text={details[key]} label={t("nodes.copyJson")} />}
+                              </div>
+                              <pre className="max-h-80 overflow-auto font-mono text-xs leading-relaxed">
+                                {details[key] ?? "…"}
+                              </pre>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
             </table>
+            <ErrorText>{detailError}</ErrorText>
           </div>
         )}
       </Card>

@@ -191,6 +191,80 @@ async fn short_password_rejected_and_change_invalidates_sessions() {
 }
 
 #[tokio::test]
+async fn change_username_requires_password_and_updates_login() {
+    let (app, _state, _dir) = test_app().await;
+    let cookie = setup_admin(&app).await;
+
+    // wrong current password
+    let resp = send(&app, json_req("POST", "/api/account/username", json!({"current": "nope", "username": "boss"}), Some(&cookie))).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // invalid usernames
+    for name in [json!(""), json!("   "), json!("x".repeat(65))] {
+        let resp = send(&app, json_req("POST", "/api/account/username", json!({"current": "long-password-1", "username": name}), Some(&cookie))).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    // success (trimmed); existing session stays valid
+    let resp = send(&app, json_req("POST", "/api/account/username", json!({"current": "long-password-1", "username": "  boss  "}), Some(&cookie))).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["username"], "boss");
+    let v = body_json(send(&app, get_req("/api/me", Some(&cookie))).await).await;
+    assert_eq!(v["username"], "boss");
+
+    // old username no longer works, new one does
+    assert_eq!(login(&app, "long-password-1").await.status(), StatusCode::UNAUTHORIZED);
+    let resp = send(&app, json_req("POST", "/api/login", json!({"username": "boss", "password": "long-password-1"}), None)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // endpoint requires a session
+    let resp = send(&app, json_req("POST", "/api/account/username", json!({"current": "long-password-1", "username": "x"}), None)).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn profile_nickname_and_avatar() {
+    let (app, _state, _dir) = test_app().await;
+    let cookie = setup_admin(&app).await;
+
+    // defaults after migration
+    let v = body_json(send(&app, get_req("/api/me", Some(&cookie))).await).await;
+    assert_eq!(v["nickname"], "");
+    assert_eq!(v["avatar"], "");
+
+    // set nickname (trimmed) + avatar data URL
+    let avatar = "data:image/webp;base64,AAAA";
+    let resp = send(&app, json_req("PUT", "/api/account/profile", json!({"nickname": " 小菊 ", "avatar": avatar}), Some(&cookie))).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["nickname"], "小菊");
+    let v = body_json(send(&app, get_req("/api/me", Some(&cookie))).await).await;
+    assert_eq!(v["nickname"], "小菊");
+    assert_eq!(v["avatar"], avatar);
+
+    // invalid nicknames / avatars
+    for bad in [
+        json!({"nickname": "x".repeat(65), "avatar": ""}),
+        json!({"nickname": "ok", "avatar": "https://evil.example.com/a.png"}),
+        json!({"nickname": "ok", "avatar": "data:image/svg+xml;base64,AAAA"}),
+        json!({"nickname": "ok", "avatar": format!("data:image/png;base64,{}", "A".repeat(300_000))}),
+    ] {
+        let resp = send(&app, json_req("PUT", "/api/account/profile", bad, Some(&cookie))).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    // clearing both fields
+    let resp = send(&app, json_req("PUT", "/api/account/profile", json!({"nickname": "", "avatar": ""}), Some(&cookie))).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let v = body_json(send(&app, get_req("/api/me", Some(&cookie))).await).await;
+    assert_eq!(v["nickname"], "");
+    assert_eq!(v["avatar"], "");
+
+    // endpoint requires a session
+    let resp = send(&app, json_req("PUT", "/api/account/profile", json!({"nickname": "x", "avatar": ""}), None)).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn env_bootstrap_admin() {
     let dir = tempfile::tempdir().unwrap();
     let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
@@ -387,6 +461,21 @@ async fn full_pipeline_fetch_parse_generate_serve() {
     let v = body_json(send(&app, get_req("/api/nodes", Some(&cookie))).await).await;
     assert_eq!(v["nodes"].as_array().unwrap().len(), 6);
 
+    // per-node detail preview: redacted outbound JSON
+    let node_id = v["nodes"][0]["id"].as_i64().unwrap();
+    let resp = send(&app, get_req(&format!("/api/nodes/{node_id}"), Some(&cookie))).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let detail = body_json(resp).await["detail"].clone();
+    assert_eq!(detail["tag"], v["nodes"][0]["tag"]);
+    assert_eq!(detail["password"], "REDACTED");
+    assert!(!detail.to_string().contains("sspw"));
+    // auth required, unknown / invalid ids rejected
+    assert_eq!(send(&app, get_req(&format!("/api/nodes/{node_id}"), None)).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&app, get_req("/api/nodes/99999", Some(&cookie))).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(send(&app, get_req("/api/nodes/not-an-id", Some(&cookie))).await.status(), StatusCode::BAD_REQUEST);
+    // tailscale detail only exists once enabled
+    assert_eq!(send(&app, get_req("/api/nodes/tailscale", Some(&cookie))).await.status(), StatusCode::NOT_FOUND);
+
     // enable tailscale via settings
     let settings = json!({
         "tailscale": {"enabled": true, "hostname": "pixel", "subnets": ["192.168.50.0/24"], "magicdns_suffix": "ts.net"},
@@ -394,6 +483,13 @@ async fn full_pipeline_fetch_parse_generate_serve() {
     });
     let resp = send(&app, json_req("PUT", "/api/settings", settings, Some(&cookie))).await;
     assert_eq!(resp.status(), StatusCode::OK);
+
+    // tailscale endpoint detail preview
+    let resp = send(&app, get_req("/api/nodes/tailscale", Some(&cookie))).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let detail = body_json(resp).await["detail"].clone();
+    assert_eq!(detail["type"], "tailscale");
+    assert_eq!(detail["hostname"], "pixel");
 
     // invalid CIDR rejected
     let resp = send(&app, json_req("PUT", "/api/settings", json!({"tailscale": {"subnets": ["not-a-cidr"]}}), Some(&cookie))).await;

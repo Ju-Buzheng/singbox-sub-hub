@@ -260,28 +260,38 @@ fn custom_rule(cr: &CustomRule) -> Option<Value> {
     Some(Value::Object(r))
 }
 
+/// Redact credentials of a single outbound node.
+pub fn redact_outbound(o: &mut Value) {
+    for key in ["password", "uuid"] {
+        if o.get(key).is_some() {
+            o[key] = json!("REDACTED");
+        }
+    }
+    if let Some(obfs) = o.get_mut("obfs") {
+        if obfs.get("password").is_some() {
+            obfs["password"] = json!("REDACTED");
+        }
+    }
+}
+
+/// Redact credentials of a single endpoint (Tailscale auth key).
+pub fn redact_endpoint(e: &mut Value) {
+    if e.get("auth_key").is_some() {
+        e["auth_key"] = json!("REDACTED");
+    }
+}
+
 /// Redact credentials for the authenticated config preview.
 pub fn redact(config: &Value) -> Value {
     let mut c = config.clone();
     if let Some(outbounds) = c.get_mut("outbounds").and_then(Value::as_array_mut) {
         for o in outbounds {
-            for key in ["password", "uuid"] {
-                if o.get(key).is_some() {
-                    o[key] = json!("REDACTED");
-                }
-            }
-            if let Some(obfs) = o.get_mut("obfs") {
-                if obfs.get("password").is_some() {
-                    obfs["password"] = json!("REDACTED");
-                }
-            }
+            redact_outbound(o);
         }
     }
     if let Some(endpoints) = c.get_mut("endpoints").and_then(Value::as_array_mut) {
         for e in endpoints {
-            if e.get("auth_key").is_some() {
-                e["auth_key"] = json!("REDACTED");
-            }
+            redact_endpoint(e);
         }
     }
     c

@@ -26,9 +26,10 @@ Single Rust binary with the web UI embedded. SQLite storage. No external service
   MagicDNS (`.ts.net`) routing to `100.100.100.100` via the endpoint.
 - **Dual-layer auth** — argon2-hashed admin login with HttpOnly session cookies and login rate
   limiting; separate high-entropy per-device subscription tokens (create / rotate / revoke).
-- **Web UI** — subscriptions, nodes (including the Tailscale endpoint) & redacted config preview,
-  Tailscale/routing settings, tokens with copy-URL, **SFA one-click import link** and
-  client-rendered **QR code**, account management. Bilingual **English / 中文** (switch in the
+- **Web UI** — subscriptions, nodes (including the Tailscale endpoint) with per-node redacted
+  detail preview & full config preview, Tailscale/routing settings, tokens with copy-URL,
+  **SFA one-click import link** and client-rendered **QR code**, account management
+  (username & password change, nickname and avatar shown in the header). Bilingual **English / 中文** (switch in the
   header, remembered per browser) and dark/light friendly.
 
 ## Architecture
