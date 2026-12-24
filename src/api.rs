@@ -473,10 +473,14 @@ fn validate_cidr(cidr: &str) -> Result<(), String> {
     Ok(())
 }
 
-async fn preview(State(state): State<SharedState>) -> ApiResult<Json<serde_json::Value>> {
+async fn preview(
+    State(state): State<SharedState>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult<Json<serde_json::Value>> {
     let settings = db::load_settings(&state.pool).await?;
     let nodes = refresh::collect_nodes(&state.pool, &settings).await?;
-    let config = crate::singbox::generate(&nodes, &settings);
+    let base = crate::sub::base_url(&headers, state.config.trust_proxy);
+    let config = crate::singbox::generate(&nodes, &settings, base.as_deref());
     Ok(Json(crate::singbox::redact(&config)))
 }
 

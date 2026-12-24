@@ -40,8 +40,12 @@ fn token_from_headers(headers: &HeaderMap) -> Option<String> {
     }
 }
 
-async fn sub_path(State(state): State<SharedState>, Path(token): Path<String>) -> Response {
-    serve(&state, Some(token)).await
+async fn sub_path(
+    State(state): State<SharedState>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    serve(&state, Some(token), &headers).await
 }
 
 async fn sub_pull(
@@ -50,10 +54,39 @@ async fn sub_pull(
     headers: HeaderMap,
 ) -> Response {
     let token = query.token.or_else(|| token_from_headers(&headers));
-    serve(&state, token).await
+    serve(&state, token, &headers).await
 }
 
-async fn serve(state: &SharedState, token: Option<String>) -> Response {
+/// Public origin the client reached us at, so generated configs can point
+/// rule-sets and direct-bypass rules back at this hub.
+pub fn base_url(headers: &HeaderMap, trust_proxy: bool) -> Option<String> {
+    let forwarded = |name: &str| -> Option<String> {
+        if !trust_proxy {
+            return None;
+        }
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let host = forwarded("x-forwarded-host")
+        .or_else(|| {
+            headers
+                .get(header::HOST)
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.trim().to_string())
+        })
+        .filter(|h| !h.is_empty())?;
+    let proto = match forwarded("x-forwarded-proto").as_deref() {
+        Some("https") => "https",
+        _ => "http",
+    };
+    Some(format!("{proto}://{host}"))
+}
+
+async fn serve(state: &SharedState, token: Option<String>, headers: &HeaderMap) -> Response {
     let token = match token {
         Some(t) if !t.is_empty() => t,
         _ => return unauthorized(),
@@ -66,7 +99,8 @@ async fn serve(state: &SharedState, token: Option<String>) -> Response {
             return (StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response();
         }
     }
-    let config = match build_config(state).await {
+    let base = base_url(headers, state.config.trust_proxy);
+    let config = match build_config(state, base.as_deref()).await {
         Ok(c) => c,
         Err(e) => {
             tracing::error!("config generation failed: {e:#}");
@@ -106,8 +140,8 @@ fn unauthorized() -> Response {
         .into_response()
 }
 
-async fn build_config(state: &SharedState) -> anyhow::Result<Value> {
+async fn build_config(state: &SharedState, base_url: Option<&str>) -> anyhow::Result<Value> {
     let settings = db::load_settings(&state.pool).await?;
     let nodes = refresh::collect_nodes(&state.pool, &settings).await?;
-    Ok(crate::singbox::generate(&nodes, &settings))
+    Ok(crate::singbox::generate(&nodes, &settings, base_url))
 }

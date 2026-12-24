@@ -106,6 +106,16 @@ curl -H "Authorization: Bearer <token>" https://your-host/sub -o config.json
 sing-box run -c config.json
 ```
 
+### Rule-set mirror
+
+`GET /ruleset/{tag}.srs` (public, no token) serves `geosite-cn`, `geoip-cn` and
+`geosite-category-ads-all`. Generated configs point `rule_set` URLs at the hub origin
+the client used, with `download_detour: "direct"`, and add a direct route/DNS rule for
+that origin. sing-box downloads remote rule-sets *before* any proxy exists, so pointing
+them at GitHub raw makes service startup fail on networks that cannot reach GitHub;
+the hub fetches upstream (GitHub raw, then jsDelivr mirrors), caches under
+`<data dir>/rulesets/` for 7 days and serves stale copies if every upstream fails.
+
 ### Subscription endpoint & auth modes
 
 `GET /sub/{token}` · `GET /sub?token=…` · `GET /sub` with `Authorization: Basic base64(any:<token>)`

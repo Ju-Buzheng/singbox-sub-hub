@@ -213,6 +213,30 @@ async fn create_token(app: &Router, cookie: &str, name: &str) -> Value {
 }
 
 #[tokio::test]
+async fn ruleset_mirror_serves_cache_and_rejects_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.db");
+    let pool = db::connect(path.to_str().unwrap()).await.unwrap();
+    let mut cfg = test_config();
+    cfg.database_path = path.to_str().unwrap().into();
+    let state = AppState::new(pool, cfg).unwrap();
+    let app = build_router(state.clone())
+        .layer(Extension(ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 40000)))));
+
+    assert_eq!(send(&app, get_req("/ruleset/nope.srs", None)).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(send(&app, get_req("/ruleset/geosite-cn.txt", None)).await.status(), StatusCode::NOT_FOUND);
+
+    // a fresh on-disk cache is served without contacting any upstream
+    let cache = dir.path().join("rulesets");
+    tokio::fs::create_dir_all(&cache).await.unwrap();
+    tokio::fs::write(cache.join("geosite-cn.srs"), b"srs-bytes").await.unwrap();
+    let resp = send(&app, get_req("/ruleset/geosite-cn.srs", None)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get(header::CONTENT_TYPE).unwrap(), "application/octet-stream");
+    assert_eq!(body_text(resp).await, "srs-bytes");
+}
+
+#[tokio::test]
 async fn subscription_auth_matrix() {
     let (app, _state, _dir) = test_app().await;
     let cookie = setup_admin(&app).await;
@@ -234,6 +258,20 @@ async fn subscription_auth_matrix() {
     assert!(resp.headers().get("subscription-userinfo").is_some());
     let config: Value = serde_json::from_str(&body_text(resp).await).unwrap();
     assert_eq!(config["route"]["final"], "proxy");
+
+    // rule-sets and profile refresh bypass the proxy via the request's own origin
+    let req = Request::builder()
+        .uri(format!("/sub/{token}"))
+        .header(header::HOST, "hub.example.com")
+        .body(Body::empty())
+        .unwrap();
+    let config: Value = serde_json::from_str(&body_text(send(&app, req).await).await).unwrap();
+    assert_eq!(
+        config["route"]["rule_set"][0]["url"],
+        "http://hub.example.com/ruleset/geosite-cn.srs"
+    );
+    assert!(config["route"]["rules"].as_array().unwrap().iter()
+        .any(|r| r["domain_suffix"] == json!(["hub.example.com"]) && r["outbound"] == "direct"));
 
     // query token
     assert_eq!(send(&app, get_req(&format!("/sub?token={token}"), None)).await.status(), StatusCode::OK);

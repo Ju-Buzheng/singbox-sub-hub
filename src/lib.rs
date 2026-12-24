@@ -6,6 +6,7 @@ pub mod error;
 pub mod models;
 pub mod parse;
 pub mod refresh;
+pub mod ruleset;
 pub mod singbox;
 pub mod state;
 pub mod sub;
@@ -21,6 +22,7 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .merge(api::router(state.clone()))
         .merge(sub::router())
+        .merge(ruleset::router())
         .fallback(web::serve)
         .with_state(state)
 }

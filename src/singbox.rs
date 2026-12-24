@@ -16,10 +16,19 @@ const RULE_SET_BASE: &str = "https://raw.githubusercontent.com/SagerNet/sing-geo
 const RULE_SET_IP_BASE: &str = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set";
 
 /// Generate a complete sing-box 1.12+ config from deduplicated outbound nodes.
-pub fn generate(nodes: &[Value], settings: &Settings) -> Value {
+/// `base_url` is the public origin the client used to pull this subscription;
+/// rule-sets are then served by the hub itself and traffic to it stays direct,
+/// so startup and profile refresh never depend on the proxy outbounds.
+pub fn generate(nodes: &[Value], settings: &Settings, base_url: Option<&str>) -> Value {
     let ts = &settings.tailscale;
     let routing = &settings.routing;
     let cn = routing.mode == RoutingMode::CnDirect;
+    let base = base_url.map(|b| b.trim_end_matches('/').to_string());
+    let hub_host = base
+        .as_deref()
+        .and_then(|b| b.split_once("://").map(|(_, rest)| rest))
+        .map(|rest| strip_port(rest.split('/').next().unwrap_or(rest)));
+    let hub_ip = hub_host.as_deref().and_then(|h| h.parse::<std::net::IpAddr>().ok());
 
     let node_tags: Vec<String> = nodes
         .iter()
@@ -90,6 +99,9 @@ pub fn generate(nodes: &[Value], settings: &Settings) -> Value {
         }),
     ];
     let mut dns_rules: Vec<Value> = Vec::new();
+    if let (Some(host), None) = (&hub_host, hub_ip) {
+        dns_rules.push(json!({"domain_suffix": [host], "server": "dns-local"}));
+    }
     if ts.enabled {
         dns_servers.push(json!({"type": "udp", "tag": "dns-tailscale", "server": TAILSCALE_DNS}));
         let suffix = ts.magicdns_suffix.trim_start_matches('.');
@@ -123,6 +135,12 @@ pub fn generate(nodes: &[Value], settings: &Settings) -> Value {
         json!({"protocol": "dns", "action": "hijack-dns"}),
         json!({"ip_is_private": true, "outbound": "direct"}),
     ];
+    if let Some(ip) = hub_ip {
+        let prefix = if ip.is_ipv4() { 32 } else { 128 };
+        rules.push(json!({"ip_cidr": [format!("{ip}/{prefix}")], "outbound": "direct"}));
+    } else if let Some(host) = &hub_host {
+        rules.push(json!({"domain_suffix": [host], "outbound": "direct"}));
+    }
     if ts.enabled {
         let mut cidrs: Vec<String> = vec!["100.64.0.0/10".into()];
         for c in &ts.subnets {
@@ -153,7 +171,11 @@ pub fn generate(nodes: &[Value], settings: &Settings) -> Value {
     }
 
     let mut rule_sets: Vec<Value> = Vec::new();
-    let mut add_set = |tag: &str, url: String| {
+    let mut add_set = |tag: &str, upstream: String| {
+        let url = match &base {
+            Some(b) => format!("{b}/ruleset/{tag}.srs"),
+            None => upstream,
+        };
         rule_sets.push(json!({
             "type": "remote", "tag": tag, "format": "binary",
             "url": url, "download_detour": "direct",
@@ -204,6 +226,17 @@ pub fn generate(nodes: &[Value], settings: &Settings) -> Value {
         json!({"cache_file": {"enabled": true}}),
     );
     Value::Object(config)
+}
+
+/// Host without port: `example.com:8080` -> `example.com`, `[::1]:8080` -> `::1`.
+fn strip_port(host: &str) -> String {
+    if let Some(rest) = host.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or(rest).to_string();
+    }
+    match host.rsplit_once(':') {
+        Some((h, port)) if !h.contains(':') && port.chars().all(|c| c.is_ascii_digit()) => h.to_string(),
+        _ => host.to_string(),
+    }
 }
 
 fn custom_rule(cr: &CustomRule) -> Option<Value> {
@@ -268,7 +301,7 @@ mod tests {
 
     #[test]
     fn base_structure_is_1_12() {
-        let c = generate(&nodes(), &Settings::default());
+        let c = generate(&nodes(), &Settings::default(), None);
         // modern actions, no deprecated constructs
         let rules = c["route"]["rules"].as_array().unwrap();
         assert_eq!(rules[0], json!({"action": "sniff"}));
@@ -302,7 +335,7 @@ mod tests {
 
     #[test]
     fn empty_nodes_still_valid() {
-        let c = generate(&[], &Settings::default());
+        let c = generate(&[], &Settings::default(), None);
         assert_eq!(c["outbounds"][0]["outbounds"], json!(["direct"]));
         assert_eq!(c["outbounds"][0]["default"], "direct");
         assert_eq!(c["outbounds"].as_array().unwrap().len(), 2);
@@ -324,7 +357,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let c = generate(&nodes(), &settings);
+        let c = generate(&nodes(), &settings, None);
         let ep = &c["endpoints"][0];
         assert_eq!(ep["type"], "tailscale");
         assert_eq!(ep["tag"], "tailscale-ep");
@@ -357,7 +390,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let c = generate(&nodes(), &settings);
+        let c = generate(&nodes(), &settings, None);
         assert_eq!(c["endpoints"][0]["auth_key"], "tskey-auth-XXX");
         let r = redact(&c);
         assert_eq!(r["endpoints"][0]["auth_key"], "REDACTED");
@@ -365,7 +398,7 @@ mod tests {
 
     #[test]
     fn tailscale_disabled_no_endpoint() {
-        let c = generate(&nodes(), &Settings::default());
+        let c = generate(&nodes(), &Settings::default(), None);
         assert!(c.get("endpoints").is_none());
         assert!(!c.to_string().contains("100.64.0.0/10"));
     }
@@ -376,7 +409,7 @@ mod tests {
             routing: RoutingSettings { mode: RoutingMode::Global, ..Default::default() },
             ..Default::default()
         };
-        let c = generate(&nodes(), &settings);
+        let c = generate(&nodes(), &settings, None);
         assert!(c["route"].get("rule_set").is_none());
         assert!(!c.to_string().contains("geosite-cn"));
         assert_eq!(c["dns"]["servers"][0]["server"], "1.1.1.1");
@@ -405,7 +438,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let c = generate(&nodes(), &settings);
+        let c = generate(&nodes(), &settings, None);
         let rules = c["route"]["rules"].as_array().unwrap();
         assert!(rules.iter().any(|r| r["network"] == "udp" && r["port"] == json!([443]) && r["action"] == "reject"));
         assert!(rules.iter().any(|r| r["rule_set"] == json!(["geosite-category-ads-all"]) && r["action"] == "reject"));
@@ -417,8 +450,29 @@ mod tests {
     }
 
     #[test]
+    fn base_url_self_hosts_rulesets_and_bypasses_proxy() {
+        let c = generate(&nodes(), &Settings::default(), Some("https://hub.example.com/"));
+        let sets = c["route"]["rule_set"].as_array().unwrap();
+        assert!(sets.iter().all(|r| r["url"]
+            == json!(format!("https://hub.example.com/ruleset/{}.srs", r["tag"].as_str().unwrap()))));
+        assert!(sets.iter().all(|r| r["download_detour"] == "direct"));
+        let rules = c["route"]["rules"].as_array().unwrap();
+        assert!(rules.iter().any(|r| r["domain_suffix"] == json!(["hub.example.com"]) && r["outbound"] == "direct"));
+        assert_eq!(c["dns"]["rules"][0], json!({"domain_suffix": ["hub.example.com"], "server": "dns-local"}));
+        // IP origin with port becomes a /32 direct rule, not a domain rule
+        let c = generate(&nodes(), &Settings::default(), Some("http://192.168.20.18:8080"));
+        let rules = c["route"]["rules"].as_array().unwrap();
+        assert!(rules.iter().any(|r| r["ip_cidr"] == json!(["192.168.20.18/32"]) && r["outbound"] == "direct"));
+        assert!(!c["dns"]["rules"].as_array().unwrap().iter()
+            .any(|r| r.get("domain_suffix").is_some()));
+        // no origin: upstream GitHub URLs remain
+        let c = generate(&nodes(), &Settings::default(), None);
+        assert!(c["route"]["rule_set"][0]["url"].as_str().unwrap().starts_with("https://raw.githubusercontent.com"));
+    }
+
+    #[test]
     fn redaction_hides_secrets() {
-        let c = generate(&nodes(), &Settings::default());
+        let c = generate(&nodes(), &Settings::default(), None);
         let r = redact(&c);
         let text = r.to_string();
         assert!(!text.contains("secret"));
