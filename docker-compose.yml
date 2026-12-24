@@ -1,0 +1,23 @@
+services:
+  singbox-sub-hub:
+    build: .
+    image: singbox-sub-hub:latest
+    container_name: singbox-sub-hub
+    ports:
+      - "8080:8080"
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      # Set ADMIN_PASSWORD in .env (or use ADMIN_PASSWORD_HASH with an argon2 PHC string).
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      # Set true when serving behind an HTTPS reverse proxy.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Set true only behind a trusted reverse proxy (uses X-Forwarded-For for login rate limiting).
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+    volumes:
+      - sbh-data:/data
+    restart: unless-stopped
+
+volumes:
+  sbh-data:
