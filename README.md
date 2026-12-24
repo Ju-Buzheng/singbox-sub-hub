@@ -95,7 +95,7 @@ first visit shows a one-time setup form. Env bootstrap only applies while no adm
      SFA opens with the profile pre-filled; or
    - in SFA: **Profiles → New Profile → Type: Remote**, paste the subscription URL
      (`https://your-host/sub/<token>`), set a name, save; or
-   - scan the **QR code** (it encodes the plain URL for manual entry).
+   - scan the **QR code** (it encodes the same one-click import link).
 4. Enable the profile. SFA re-fetches it periodically (`Profile-Update-Interval` is sent).
 
 Desktop clients (sing-box CLI, SFM, etc.) can use the same URL as a remote profile, or pull the

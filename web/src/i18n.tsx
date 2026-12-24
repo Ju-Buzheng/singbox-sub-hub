@@ -143,7 +143,7 @@ const en = {
   "tokens.confirmRevoke": 'Revoke token "{name}"? Its subscription URL stops working immediately.',
   "tokens.rendering": "Rendering QR…",
   "tokens.sfaHelp":
-    "SFA (sing-box for Android): Profiles → New Profile → Type: Remote → paste the URL, or use the one-click import link below. The QR encodes the plain subscription URL for manual entry.",
+    "SFA (sing-box for Android): scan the QR code (it encodes the one-click import link), tap Copy SFA link, or create a Remote profile manually and paste the URL.",
   "tokens.createFailed": "Create failed",
 
   // account
@@ -298,7 +298,7 @@ const zh: Record<Key, string> = {
   "tokens.confirmRevoke": "撤销令牌“{name}”？其订阅地址将立即失效。",
   "tokens.rendering": "正在生成二维码…",
   "tokens.sfaHelp":
-    "SFA（sing-box for Android）：Profiles → New Profile → Type: Remote → 粘贴地址，或使用下面的一键导入链接。二维码内容是纯订阅地址，可手动填入。",
+    "SFA（sing-box for Android）：扫上面的二维码（内容是一键导入链接）、复制 SFA 链接，或手动新建 Remote 配置并粘贴地址。",
   "tokens.createFailed": "创建失败",
 
   "account.title": "管理员账号",

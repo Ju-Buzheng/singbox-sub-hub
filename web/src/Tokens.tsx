@@ -7,12 +7,12 @@ import { Button, Card, CopyButton, ErrorText, Field, Input } from "./ui";
 function Qr({ text, placeholder }: { text: string; placeholder: string }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
-    QRCode.toDataURL(text, { width: 220, margin: 1 })
+    QRCode.toDataURL(text, { width: 260, margin: 1 })
       .then(setSrc)
       .catch(() => setSrc(""));
   }, [text]);
   if (!src) return <p className="text-xs text-zinc-400">{placeholder}</p>;
-  return <img src={src} alt="Subscription QR code" className="h-55 w-55 rounded-lg bg-white p-2" width={220} height={220} />;
+  return <img src={src} alt="SFA import QR code" className="h-65 w-65 rounded-lg bg-white p-2" width={260} height={260} />;
 }
 
 export function Tokens() {
@@ -96,7 +96,7 @@ export function Tokens() {
               <div className="mt-1 break-all font-mono text-xs text-zinc-500 dark:text-zinc-400">{subUrl(tok.token)}</div>
               {qrFor === tok.id && (
                 <div className="mt-3 flex flex-wrap items-center gap-4">
-                  <Qr text={subUrl(tok.token)} placeholder={t("tokens.rendering")} />
+                  <Qr text={importLink(tok.token)} placeholder={t("tokens.rendering")} />
                   <div className="max-w-md text-xs text-zinc-500 dark:text-zinc-400">
                     <p className="mb-2">{t("tokens.sfaHelp")}</p>
                     <div className="break-all font-mono">{importLink(tok.token)}</div>

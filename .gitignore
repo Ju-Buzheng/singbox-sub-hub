@@ -6,5 +6,6 @@
 .env
 web/node_modules
 web/dist
+.cloudflare
 *.log
 .DS_Store
