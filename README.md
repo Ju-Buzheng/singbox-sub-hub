@@ -131,7 +131,25 @@ console (SFA surfaces the URL in its logs/dashboard). State persists in the clie
 The UI offers an optional `auth_key` field with an explicit warning: a key embedded in the
 subscription JSON is readable by **anyone holding any subscription URL** and lets them join your
 tailnet. If you must use one, prefer a **single-use, ephemeral, pre-approved** key and revoke it
-after enrollment. For Headscale, set `control_url` to your server.
+after enrollment.
+
+### Headscale
+
+Set **Control URL** to your Headscale server (e.g. `https://headscale.example.com`) and set the
+**MagicDNS suffix** to your Headscale `dns.base_domain` (e.g. `ts.example.com`) — not `ts.net`,
+which only applies to the official control plane. `100.64.0.0/10` routing is unchanged. DERP
+relays are discovered from the control server's DERP map, so nothing extra is needed for a
+self-hosted DERP.
+
+Registration differs from Tailscale: sing-box logs a registration URL containing an Auth ID;
+approve it on the Headscale server with `headscale auth register <AUTH_ID> <USER>` (older
+versions: `headscale nodes register --user <USER> --key <KEY>`), or pre-create a key with
+`headscale auth keys create <USER>` and paste it into the optional auth-key field. Subnet routes
+and exit nodes must be approved in Headscale before `accept_routes` / `exit_node` take effect.
+
+On Android only one VPN can be active: if the official Tailscale app is connected, SFA's TUN
+cannot run at the same time. Either use the endpoint built into this config (and disconnect the
+Tailscale app) or keep the Tailscale app and leave the endpoint disabled here.
 
 Exit-node usage: set `exit_node` (name or IP) and optionally `exit_node_allow_lan_access`;
 `accept_routes` accepts subnet routes advertised by other nodes.
