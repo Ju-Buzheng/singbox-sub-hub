@@ -173,10 +173,12 @@ Exit-node usage: set `exit_node` (name or IP) and optionally `exit_node_allow_la
   fake-ip DNS for proxied A/AAAA queries, and custom `domain_suffix` / `domain_keyword` /
   `domain` / `ip_cidr` rules with proxy/direct/reject actions.
 - DNS: local UDP resolver + DoH via the proxy (`domain_resolver` wired per 1.12 rules),
-  MagicDNS routing when Tailscale is on, optional fake-ip.
+  MagicDNS routing when Tailscale is on, optional fake-ip. CN direct answers A records only
+  (`ipv4_only`): handing out AAAA makes apps dial IPv6 through the TUN, which the direct
+  outbound cannot reach on v4-only WLAN/cellular links.
 
-Rule-set binaries download from the SagerNet `sing-geosite`/`sing-geoip` repositories through the
-`direct` outbound on first run.
+Rule-set binaries are served by the hub's `/ruleset/` mirror (see above), which fetches them from
+the SagerNet `sing-geosite`/`sing-geoip` repositories and caches them on disk.
 
 ## Security model
 

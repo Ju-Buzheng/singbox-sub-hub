@@ -126,7 +126,10 @@ pub fn generate(nodes: &[Value], settings: &Settings, base_url: Option<&str>) ->
         "servers": dns_servers,
         "rules": dns_rules,
         "final": "dns-proxy",
-        "strategy": "prefer_ipv4",
+        // CN-direct: hand out A records only. With AAAA in answers, apps dial IPv6
+        // through the TUN and the direct outbound then fails on interfaces without
+        // IPv6 (cellular/WLAN), producing a failed attempt before the IPv4 fallback.
+        "strategy": if cn { "ipv4_only" } else { "prefer_ipv4" },
     });
 
     // ---- route ----
@@ -331,6 +334,8 @@ mod tests {
         assert_eq!(c["dns"]["servers"][1]["domain_resolver"], "dns-local");
         // cn direct rule sets
         assert!(c["route"]["rule_set"].as_array().unwrap().iter().any(|r| r["tag"] == "geoip-cn"));
+        // no AAAA handed to apps: direct dials must not try IPv6 on v4-only links
+        assert_eq!(c["dns"]["strategy"], "ipv4_only");
     }
 
     #[test]
@@ -413,6 +418,7 @@ mod tests {
         assert!(c["route"].get("rule_set").is_none());
         assert!(!c.to_string().contains("geosite-cn"));
         assert_eq!(c["dns"]["servers"][0]["server"], "1.1.1.1");
+        assert_eq!(c["dns"]["strategy"], "prefer_ipv4");
     }
 
     #[test]
