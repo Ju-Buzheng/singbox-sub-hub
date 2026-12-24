@@ -69,11 +69,13 @@ opening a pull request. Official references behind these conventions are in
 
 ## Verification and collaboration
 
-- Use `Cargo.lock` with `--locked` and `web/pnpm-lock.yaml` with `--frozen-lockfile`; dependency
-  changes must update lockfiles intentionally rather than letting CI rewrite them.
+- Use `Cargo.lock` with `--locked`, and `web/pnpm-lock.yaml` plus `tools/commitlint/pnpm-lock.yaml`
+  with `--frozen-lockfile`; dependency changes must update lockfiles intentionally rather than
+  letting CI rewrite them.
 - Run the checks for every changed surface using [CONTRIBUTING.md](CONTRIBUTING.md#verification).
   Add and run focused regression tests for behavior changes, and report only checks actually run.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages) for commits and PR titles. Use the
   GitHub Issue Forms and PR template; their required evidence is part of the change, not decoration.
 - Keep `.github/workflows/ci.yml` and `.github/workflows/commits.yml` aligned with documented
-  commands. Preserve read-only workflow permissions and full-SHA action pins when editing CI.
+  commands. Commit and PR-title checks share `tools/commitlint/commitlint.config.mjs`; preserve
+  read-only workflow permissions and full-SHA action pins when editing CI.

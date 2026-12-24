@@ -66,7 +66,7 @@
     - Squash 合并兼容：官方 FAQ 明确说明，若仓库采用 PR Squash-and-merge，可由维护者在合并时按规范填写最终 commit message，无需强求所有外部贡献者本地配置 commit hook。
   - **commitlint CI PR 提交范围校验**：
     - `actions/checkout` 必须设置 `fetch-depth: 0` 以获取完整提交历史。
-    - `push` 事件：`commitlint --last --verbose`。
+    - `push` 事件：`commitlint --from <before> --to <after> --verbose`；新建分支的零 SHA 场景回退到 `--last`。
     - `pull_request` 事件：`commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }} --verbose`。
     - 若不希望在仓库维护 `commitlint.config.*`，CLI 支持 `--default-config` 回退使用内置 `@commitlint/config-conventional`。
 - **官方来源**：
@@ -74,7 +74,8 @@
   - commitlint CI Setup：https://commitlint.js.org/guides/ci-setup （访问日期：2026-12-24）
   - commitlint CLI Reference：https://commitlint.js.org/reference/cli （访问日期：2026-12-24）
 - **本仓库落地建议**：
-  - 若主干采用 Squash-and-merge，推荐校验 PR 标题或仅在 `pull_request` 阶段以 `fetch-depth: 0` + `npx --yes`（或临时安装）运行 `commitlint --default-config --from ... --to ...`，避免为了 commitlint 在根 `Cargo.toml` 旁额外维护根目录 `package.json` 和 `node_modules`。
+  - 使用隔离的 `tools/commitlint` 包与锁文件安装明确版本的 commitlint CLI；PR 与 push 都基于本地完整 Git history 执行 `--from ... --to ...`，PR 标题通过 stdin 复用同一配置。
+  - **落地修订（2026-12-24）**：独立审核发现 `wagoid/commitlint-github-action` 的 Docker 标签可独立于 Git SHA 移动，且其 GitHub API 调用只取前 100 条提交；`amannn/action-semantic-pull-request` 不执行 commitlint 的尾句点、大小写和长度规则。最终实现移除这两个 Action，改用锁文件 CLI 与本地 Git range。
 
 ---
 
