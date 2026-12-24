@@ -1,8 +1,9 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api, fmtTime, importLink, subUrl, type TokenInfo } from "./api";
+import { useData } from "./data";
 import { useI18n } from "./i18n";
-import { Button, Card, CopyButton, ErrorText, Field, Input } from "./ui";
+import { Button, Card, CopyButton, ErrorText, Field, Input, Loading } from "./ui";
 
 function Qr({ text, placeholder }: { text: string; placeholder: string }) {
   const [src, setSrc] = useState("");
@@ -17,20 +18,12 @@ function Qr({ text, placeholder }: { text: string; placeholder: string }) {
 
 export function Tokens() {
   const { t } = useI18n();
-  const [tokens, setTokens] = useState<TokenInfo[]>([]);
+  const { data, error: loadError, reload } = useData<{ tokens: TokenInfo[] }>("tokens", "/api/tokens");
+  const tokens = data?.tokens ?? [];
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [qrFor, setQrFor] = useState<number | null>(null);
-
-  const load = useCallback(async () => {
-    const data = await api<{ tokens: TokenInfo[] }>("/api/tokens");
-    setTokens(data.tokens);
-  }, []);
-
-  useEffect(() => {
-    load().catch((e) => setError(String(e)));
-  }, [load]);
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -39,7 +32,7 @@ export function Tokens() {
     try {
       await api("/api/tokens", { method: "POST", body: JSON.stringify({ name }) });
       setName("");
-      await load();
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("tokens.createFailed"));
     } finally {
@@ -50,14 +43,14 @@ export function Tokens() {
   async function rotate(tok: TokenInfo) {
     if (!window.confirm(t("tokens.confirmRotate", { name: tok.name }))) return;
     await api(`/api/tokens/${tok.id}/rotate`, { method: "POST", body: "{}" });
-    await load();
+    await reload();
   }
 
   async function revoke(tok: TokenInfo) {
     if (!window.confirm(t("tokens.confirmRevoke", { name: tok.name }))) return;
     await api(`/api/tokens/${tok.id}`, { method: "DELETE" });
     if (qrFor === tok.id) setQrFor(null);
-    await load();
+    await reload();
   }
 
   return (
@@ -76,7 +69,9 @@ export function Tokens() {
       </Card>
 
       <Card title={t("tokens.listTitle", { n: tokens.length })}>
-        {tokens.length === 0 && <p className="py-6 text-center text-sm text-zinc-500">{t("tokens.empty")}</p>}
+        <ErrorText>{loadError}</ErrorText>
+        {data === null && !loadError && <Loading />}
+        {data !== null && tokens.length === 0 && <p className="py-6 text-center text-sm text-zinc-500">{t("tokens.empty")}</p>}
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {tokens.map((tok) => (
             <li key={tok.id} className="py-3">

@@ -1,11 +1,13 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import { api, type NodeInfo } from "./api";
+import { useData } from "./data";
 import { useI18n } from "./i18n";
-import { Badge, Button, Card, CopyButton, ErrorText } from "./ui";
+import { Badge, Button, Card, CopyButton, ErrorText, Loading } from "./ui";
 
 export function Nodes() {
   const { t } = useI18n();
-  const [nodes, setNodes] = useState<NodeInfo[]>([]);
+  const { data, error: loadError, reload } = useData<{ nodes: NodeInfo[] }>("nodes", "/api/nodes");
+  const nodes = data?.nodes ?? [];
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -14,16 +16,11 @@ export function Nodes() {
   const [detailBusy, setDetailBusy] = useState<string | null>(null);
   const [detailError, setDetailError] = useState("");
 
-  const load = useCallback(async () => {
-    const data = await api<{ nodes: NodeInfo[] }>("/api/nodes");
-    setNodes(data.nodes);
+  async function load() {
     setDetails({});
     setOpenId(null);
-  }, []);
-
-  useEffect(() => {
-    load().catch((e) => setError(String(e)));
-  }, [load]);
+    await reload();
+  }
 
   async function showPreview() {
     setBusy(true);
@@ -70,8 +67,10 @@ export function Nodes() {
           </div>
         }
       >
-        <ErrorText>{error}</ErrorText>
-        {nodes.length === 0 ? (
+        <ErrorText>{error || loadError}</ErrorText>
+        {data === null && !loadError ? (
+          <Loading rows={4} />
+        ) : nodes.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">{t("nodes.empty")}</p>
         ) : (
           <div className="overflow-x-auto">

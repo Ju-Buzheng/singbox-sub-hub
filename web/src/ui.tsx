@@ -113,6 +113,17 @@ export function ErrorText({ children }: { children: ReactNode }) {
   return <p className="mt-2 text-sm text-red-600 dark:text-red-400">{children}</p>;
 }
 
+/** Skeleton rows shown while a tab's first load is in flight (data === null). */
+export function Loading({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-3 py-3" aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-9 animate-pulse rounded-lg bg-zinc-100 dark:bg-zinc-800" style={{ width: `${100 - i * 12}%` }} />
+      ))}
+    </div>
+  );
+}
+
 export function Avatar({ src, name, className = "h-8 w-8" }: { src?: string; name: string; className?: string }) {
   if (src) {
     return <img src={src} alt={name} className={`${className} shrink-0 rounded-full object-cover`} />;
