@@ -1,4 +1,6 @@
-use singbox_sub_hub::{bootstrap_admin, build_router, config::AppConfig, db, refresh, state::AppState};
+use singbox_sub_hub::{
+    bootstrap_admin, build_router, config::AppConfig, db, refresh, state::AppState,
+};
 use std::net::SocketAddr;
 
 #[tokio::main]
@@ -28,7 +30,9 @@ async fn main() -> anyhow::Result<()> {
 
 async fn shutdown_signal() {
     let ctrl_c = async {
-        tokio::signal::ctrl_c().await.expect("install Ctrl+C handler");
+        tokio::signal::ctrl_c()
+            .await
+            .expect("install Ctrl+C handler");
     };
     #[cfg(unix)]
     let terminate = async {

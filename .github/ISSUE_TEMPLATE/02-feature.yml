@@ -1,0 +1,52 @@
+name: Feature request
+description: Propose a change that solves a concrete problem
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and use case
+      description: What are you trying to accomplish, and what currently prevents it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the desired outcome and important edge cases, not only an implementation.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected areas
+      description: Select every area likely to be affected.
+      multiple: true
+      options:
+        - Subscription parsing
+        - sing-box generation or routing
+        - Admin API or authentication
+        - Subscription endpoint or tokens
+        - Web UI
+        - Database or migrations
+        - Docker or deployment
+        - Documentation or contributor tooling
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Describe workarounds or alternative designs, including why they are insufficient.
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility and migration impact
+      description: Note any effect on existing configurations, APIs, databases, or clients.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add redacted examples, references, or screenshots that clarify the proposal.

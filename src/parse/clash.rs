@@ -84,9 +84,7 @@ fn tls(v: &Y, server: &str, force: bool) -> Option<Value> {
     }
     let mut t = Map::new();
     t.insert("enabled".into(), json!(true));
-    let sni = s(v, "servername")
-        .or_else(|| s(v, "sni"))
-        .unwrap_or(server);
+    let sni = s(v, "servername").or_else(|| s(v, "sni")).unwrap_or(server);
     t.insert("server_name".into(), json!(sni));
     if b(v, "skip-cert-verify") {
         t.insert("insecure".into(), json!(true));
@@ -139,7 +137,11 @@ fn parse_proxy(p: &Y) -> Result<Value> {
     let server = s(p, "server").ok_or_else(|| anyhow!("proxy missing server"))?;
     let port = port(p).ok_or_else(|| anyhow!("proxy missing port"))?;
     let name = s(p, "name").unwrap_or_default();
-    let tag = if name.is_empty() { format!("{server}:{port}") } else { name.to_string() };
+    let tag = if name.is_empty() {
+        format!("{server}:{port}")
+    } else {
+        name.to_string()
+    };
     let mut o = Map::new();
     o.insert("tag".into(), json!(tag));
     o.insert("server".into(), json!(server));
@@ -147,12 +149,21 @@ fn parse_proxy(p: &Y) -> Result<Value> {
     match kind {
         "ss" => {
             o.insert("type".into(), json!("shadowsocks"));
-            o.insert("method".into(), json!(s(p, "cipher").ok_or_else(|| anyhow!("ss missing cipher"))?));
-            o.insert("password".into(), json!(s(p, "password").unwrap_or_default()));
+            o.insert(
+                "method".into(),
+                json!(s(p, "cipher").ok_or_else(|| anyhow!("ss missing cipher"))?),
+            );
+            o.insert(
+                "password".into(),
+                json!(s(p, "password").unwrap_or_default()),
+            );
         }
         "vmess" => {
             o.insert("type".into(), json!("vmess"));
-            o.insert("uuid".into(), json!(s(p, "uuid").ok_or_else(|| anyhow!("vmess missing uuid"))?));
+            o.insert(
+                "uuid".into(),
+                json!(s(p, "uuid").ok_or_else(|| anyhow!("vmess missing uuid"))?),
+            );
             o.insert("security".into(), json!(s(p, "cipher").unwrap_or("auto")));
             let alter_id = p.get("alterId").and_then(Y::as_u64).unwrap_or(0);
             if alter_id > 0 {
@@ -167,7 +178,10 @@ fn parse_proxy(p: &Y) -> Result<Value> {
         }
         "vless" => {
             o.insert("type".into(), json!("vless"));
-            o.insert("uuid".into(), json!(s(p, "uuid").ok_or_else(|| anyhow!("vless missing uuid"))?));
+            o.insert(
+                "uuid".into(),
+                json!(s(p, "uuid").ok_or_else(|| anyhow!("vless missing uuid"))?),
+            );
             if let Some(flow) = s(p, "flow") {
                 o.insert("flow".into(), json!(flow));
             }
@@ -180,15 +194,24 @@ fn parse_proxy(p: &Y) -> Result<Value> {
         }
         "trojan" => {
             o.insert("type".into(), json!("trojan"));
-            o.insert("password".into(), json!(s(p, "password").unwrap_or_default()));
+            o.insert(
+                "password".into(),
+                json!(s(p, "password").unwrap_or_default()),
+            );
             if let Some(t) = transport(p) {
                 o.insert("transport".into(), t);
             }
-            o.insert("tls".into(), tls(p, server, true).unwrap_or_else(|| json!({"enabled": true})));
+            o.insert(
+                "tls".into(),
+                tls(p, server, true).unwrap_or_else(|| json!({"enabled": true})),
+            );
         }
         "hysteria2" | "hy2" => {
             o.insert("type".into(), json!("hysteria2"));
-            o.insert("password".into(), json!(s(p, "password").unwrap_or_default()));
+            o.insert(
+                "password".into(),
+                json!(s(p, "password").unwrap_or_default()),
+            );
             let mut t = tls(p, server, true)
                 .unwrap_or_else(|| json!({"enabled": true, "server_name": server}));
             t["alpn"] = json!(["h3"]);
@@ -282,7 +305,10 @@ rules:
         assert_eq!(nodes[1]["type"], "vmess");
         assert_eq!(nodes[1]["transport"]["type"], "ws");
         assert_eq!(nodes[1]["transport"]["path"], "/vmws");
-        assert_eq!(nodes[1]["transport"]["headers"]["Host"], "front.example.com");
+        assert_eq!(
+            nodes[1]["transport"]["headers"]["Host"],
+            "front.example.com"
+        );
         assert_eq!(nodes[1]["tls"]["insecure"], true);
         assert!(nodes[1].get("alter_id").is_none());
 
@@ -293,10 +319,16 @@ rules:
 
         assert_eq!(nodes[3]["type"], "trojan");
         assert_eq!(nodes[3]["tls"]["server_name"], "tj.example.com");
-        assert_eq!(nodes[3]["transport"], json!({"type": "grpc", "service_name": "tjsvc"}));
+        assert_eq!(
+            nodes[3]["transport"],
+            json!({"type": "grpc", "service_name": "tjsvc"})
+        );
 
         assert_eq!(nodes[4]["type"], "hysteria2");
-        assert_eq!(nodes[4]["obfs"], json!({"type": "salamander", "password": "obfspw"}));
+        assert_eq!(
+            nodes[4]["obfs"],
+            json!({"type": "salamander", "password": "obfspw"})
+        );
         assert_eq!(nodes[4]["tls"]["alpn"], json!(["h3"]));
         assert_eq!(nodes[4]["tls"]["insecure"], true);
     }

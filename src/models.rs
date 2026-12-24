@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Persisted application settings (single JSON blob under settings key "app").
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub tailscale: TailscaleSettings,
@@ -9,17 +9,6 @@ pub struct Settings {
     /// Global node-name filters applied after per-subscription filters.
     pub include_regex: String,
     pub exclude_regex: String,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            tailscale: TailscaleSettings::default(),
-            routing: RoutingSettings::default(),
-            include_regex: String::new(),
-            exclude_regex: String::new(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -59,19 +48,14 @@ impl Default for TailscaleSettings {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RoutingMode {
     /// CN domains/IPs direct, everything else proxied.
+    #[default]
     CnDirect,
     /// Everything proxied except private/LAN and tailnet.
     Global,
-}
-
-impl Default for RoutingMode {
-    fn default() -> Self {
-        Self::CnDirect
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -98,7 +82,7 @@ pub struct CustomRule {
     pub action: RuleAction,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoutingSettings {
     pub mode: RoutingMode,
@@ -107,18 +91,6 @@ pub struct RoutingSettings {
     /// Use a fake-ip DNS server for proxied A/AAAA queries (TUN only).
     pub fakeip: bool,
     pub custom_rules: Vec<CustomRule>,
-}
-
-impl Default for RoutingSettings {
-    fn default() -> Self {
-        Self {
-            mode: RoutingMode::default(),
-            block_ads: false,
-            block_quic: false,
-            fakeip: false,
-            custom_rules: Vec::new(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -194,4 +166,3 @@ pub struct TokenInfo {
     pub token: String,
     pub created_at: i64,
 }
-

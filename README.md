@@ -211,6 +211,11 @@ rust-embed. Frontend: React 19 · TypeScript · Vite · Tailwind CSS 4 · qrcode
 For UI development with hot reload: `cargo run` in one terminal (serves the API on :8080) and
 `pnpm dev` in `web/` (Vite proxies `/api`, `/sub`, `/healthz` to :8080).
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks, Conventional Commits, and Issue/PR
+expectations. AI coding agents should also read [AGENTS.md](AGENTS.md).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

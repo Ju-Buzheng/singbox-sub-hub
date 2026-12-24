@@ -51,7 +51,9 @@ pub fn parse_content(content: &str) -> Result<Vec<Value>> {
             return Ok(nodes);
         }
     }
-    Err(anyhow!("unrecognized subscription format (expected URI list, base64 URI list or Clash YAML)"))
+    Err(anyhow!(
+        "unrecognized subscription format (expected URI list, base64 URI list or Clash YAML)"
+    ))
 }
 
 pub fn parse_uri_list(content: &str) -> Result<Vec<Value>> {
@@ -138,7 +140,8 @@ mod tests {
 
     #[test]
     fn detects_base64_body() {
-        let list = "vless://uuid-1@example.com:443?type=ws&path=%2Fws#V1\ntrojan://pw@example.com:443#T1";
+        let list =
+            "vless://uuid-1@example.com:443?type=ws&path=%2Fws#V1\ntrojan://pw@example.com:443#T1";
         let encoded = STANDARD.encode(list);
         let nodes = parse_content(&encoded).unwrap();
         assert_eq!(nodes.len(), 2);
@@ -170,7 +173,8 @@ proxies:
 
     #[test]
     fn skips_garbage_lines() {
-        let content = "STATUS=traffic left\nEXPIRE=2027-01-01\ntrojan://pw@example.com:443#T1\nnot a uri";
+        let content =
+            "STATUS=traffic left\nEXPIRE=2027-01-01\ntrojan://pw@example.com:443#T1\nnot a uri";
         let nodes = parse_content(content).unwrap();
         assert_eq!(nodes.len(), 1);
     }

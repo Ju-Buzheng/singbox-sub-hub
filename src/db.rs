@@ -71,7 +71,10 @@ pub async fn list_subscriptions(pool: &SqlitePool) -> anyhow::Result<Vec<Subscri
     let rows = sqlx::query("SELECT * FROM subscriptions ORDER BY id")
         .fetch_all(pool)
         .await?;
-    rows.iter().map(row_to_subscription).collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    rows.iter()
+        .map(row_to_subscription)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Into::into)
 }
 
 pub async fn get_subscription(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Subscription>> {
@@ -79,7 +82,10 @@ pub async fn get_subscription(pool: &SqlitePool, id: i64) -> anyhow::Result<Opti
         .bind(id)
         .fetch_optional(pool)
         .await?;
-    row.as_ref().map(row_to_subscription).transpose().map_err(Into::into)
+    row.as_ref()
+        .map(row_to_subscription)
+        .transpose()
+        .map_err(Into::into)
 }
 
 /// Cached nodes of all enabled subscriptions, in deterministic order
@@ -95,7 +101,8 @@ pub async fn enabled_nodes(pool: &SqlitePool) -> anyhow::Result<Vec<(String, ser
     .await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
-        let outbound: serde_json::Value = serde_json::from_str(&r.try_get::<String, _>("outbound")?)?;
+        let outbound: serde_json::Value =
+            serde_json::from_str(&r.try_get::<String, _>("outbound")?)?;
         out.push((r.try_get::<String, _>("sub_name")?, outbound));
     }
     Ok(out)

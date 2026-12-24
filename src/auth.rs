@@ -1,6 +1,8 @@
 //! Admin authentication: argon2 hashing, DB-backed sessions, login rate limiting.
 
-use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::password_hash::{
+    rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
+};
 use argon2::Argon2;
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -62,7 +64,11 @@ impl RateLimiter {
         let mut map = self.attempts.lock().unwrap();
         let now = Instant::now();
         let q = map.entry(ip.to_string()).or_default();
-        while q.front().map(|t| now.duration_since(*t) > self.window).unwrap_or(false) {
+        while q
+            .front()
+            .map(|t| now.duration_since(*t) > self.window)
+            .unwrap_or(false)
+        {
             q.pop_front();
         }
         if q.len() >= self.max_attempts {
@@ -71,7 +77,11 @@ impl RateLimiter {
         q.push_back(now);
         // Opportunistic cleanup to bound memory.
         if map.len() > 4096 {
-            map.retain(|_, q| q.back().map(|t| now.duration_since(*t) <= self.window).unwrap_or(false));
+            map.retain(|_, q| {
+                q.back()
+                    .map(|t| now.duration_since(*t) <= self.window)
+                    .unwrap_or(false)
+            });
         }
         true
     }
@@ -82,9 +92,8 @@ impl RateLimiter {
 }
 
 pub fn session_cookie(token: &str, max_age_secs: i64, secure: bool) -> String {
-    let mut c = format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}"
-    );
+    let mut c =
+        format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}");
     if secure {
         c.push_str("; Secure");
     }
@@ -130,7 +139,9 @@ mod tests {
         let b = random_token();
         assert_ne!(a, b);
         assert!(a.len() >= 42);
-        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert!(a
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
     }
 
     #[test]
