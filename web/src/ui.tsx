@@ -113,6 +113,20 @@ export function ErrorText({ children }: { children: ReactNode }) {
   return <p className="mt-2 text-sm text-red-600 dark:text-red-400">{children}</p>;
 }
 
+export function Avatar({ src, name, className = "h-8 w-8" }: { src?: string; name: string; className?: string }) {
+  if (src) {
+    return <img src={src} alt={name} className={`${className} shrink-0 rounded-full object-cover`} />;
+  }
+  const initial = (name.trim()[0] ?? "?").toUpperCase();
+  return (
+    <span
+      className={`${className} inline-flex shrink-0 items-center justify-center rounded-full bg-indigo-100 font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300`}
+    >
+      {initial}
+    </span>
+  );
+}
+
 export function CopyButton({ text, label }: { text: string; label?: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);

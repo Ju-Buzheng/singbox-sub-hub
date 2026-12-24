@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, UNAUTHORIZED_EVENT } from "./api";
+import { api, UNAUTHORIZED_EVENT, type Profile } from "./api";
 import { Account } from "./Account";
 import { useI18n, type Key } from "./i18n";
 import { Login } from "./Login";
@@ -7,7 +7,7 @@ import { Nodes } from "./Nodes";
 import { SettingsPage } from "./SettingsPage";
 import { Subscriptions } from "./Subscriptions";
 import { Tokens } from "./Tokens";
-import { Button } from "./ui";
+import { Avatar, Button } from "./ui";
 
 type Tab = "subscriptions" | "nodes" | "settings" | "tokens" | "account";
 
@@ -35,6 +35,7 @@ function useTheme() {
 export default function App() {
   const [state, setState] = useState<"loading" | "setup" | "login" | "ready">("loading");
   const [tab, setTab] = useState<Tab>("subscriptions");
+  const [profile, setProfile] = useState<Profile | null>(null);
   const { dark, toggle } = useTheme();
   const { t, lang, setLang } = useI18n();
 
@@ -53,6 +54,14 @@ export default function App() {
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauth);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauth);
   }, [check]);
+
+  useEffect(() => {
+    if (state !== "ready") {
+      setProfile(null);
+      return;
+    }
+    api<Profile>("/api/me").then(setProfile).catch(() => {});
+  }, [state]);
 
   const controls = (
     <div className="flex items-center gap-1">
@@ -84,7 +93,19 @@ export default function App() {
           singbox-sub-hub
           <span className="ml-2 align-middle text-xs font-normal text-zinc-400">{t("app.subtitle")}</span>
         </h1>
-        <div className="ml-auto">{controls}</div>
+        <div className="ml-auto flex items-center gap-2">
+          {profile && (
+            <button
+              onClick={() => setTab("account")}
+              className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              title={t("tab.account")}
+            >
+              <Avatar src={profile.avatar || undefined} name={profile.nickname || profile.username} />
+              <span className="max-w-40 truncate text-sm font-medium">{profile.nickname || profile.username}</span>
+            </button>
+          )}
+          {controls}
+        </div>
       </header>
 
       <nav className="mb-6 flex flex-wrap gap-1 border-b border-zinc-200 dark:border-zinc-800">
@@ -108,7 +129,7 @@ export default function App() {
         {tab === "nodes" && <Nodes />}
         {tab === "settings" && <SettingsPage />}
         {tab === "tokens" && <Tokens />}
-        {tab === "account" && <Account onLogout={() => setState("login")} />}
+        {tab === "account" && <Account profile={profile} onProfile={setProfile} onLogout={() => setState("login")} />}
       </main>
 
       <footer className="mt-10 text-center text-xs text-zinc-400 dark:text-zinc-600">{t("app.footer")}</footer>

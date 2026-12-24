@@ -28,11 +28,14 @@ pub fn router(state: SharedState) -> Router<SharedState> {
         .route("/logout", post(logout))
         .route("/me", get(me))
         .route("/account/password", change_pw_route)
+        .route("/account/username", post(change_admin_username))
+        .route("/account/profile", put(update_profile))
         .route("/subscriptions", get(list_subs).post(create_sub))
         .route("/subscriptions/{id}", put(update_sub).delete(delete_sub))
         .route("/subscriptions/{id}/refresh", post(refresh_sub))
         .route("/refresh-all", post(refresh_all))
         .route("/nodes", get(list_nodes))
+        .route("/nodes/{id}", get(node_detail))
         .route("/settings", get(get_settings).put(put_settings))
         .route("/preview", get(preview))
         .route("/tokens", get(list_tokens).post(create_token))
@@ -163,10 +166,15 @@ async fn setup(State(state): State<SharedState>, Json(input): Json<SetupInput>) 
         .into_response())
 }
 
-fn validate_credentials(username: &str, pw: &str) -> ApiResult<()> {
+fn validate_username(username: &str) -> ApiResult<()> {
     if username.trim().is_empty() || username.trim().len() > 64 {
         return Err(ApiError::bad_request("username must be 1-64 characters"));
     }
+    Ok(())
+}
+
+fn validate_credentials(username: &str, pw: &str) -> ApiResult<()> {
+    validate_username(username)?;
     if pw.len() < 8 {
         return Err(ApiError::bad_request("password must be at least 8 characters"));
     }
@@ -236,14 +244,94 @@ async fn logout(State(state): State<SharedState>, req: Request) -> ApiResult<Res
 
 async fn me(State(state): State<SharedState>) -> ApiResult<Json<serde_json::Value>> {
     use sqlx::Row;
-    let row = sqlx::query("SELECT username FROM admin WHERE id = 1")
+    let row = sqlx::query("SELECT username, nickname, avatar FROM admin WHERE id = 1")
         .fetch_optional(&state.pool)
         .await?;
-    let username: String = row
-        .map(|r| r.try_get("username"))
-        .transpose()?
-        .unwrap_or_default();
-    Ok(Json(json!({"username": username})))
+    match row {
+        Some(r) => Ok(Json(json!({
+            "username": r.try_get::<String, _>("username")?,
+            "nickname": r.try_get::<String, _>("nickname")?,
+            "avatar": r.try_get::<String, _>("avatar")?,
+        }))),
+        None => Ok(Json(json!({"username": "", "nickname": "", "avatar": ""}))),
+    }
+}
+
+#[derive(Deserialize)]
+struct ProfileInput {
+    nickname: String,
+    avatar: String,
+}
+
+/// Nickname & avatar are cosmetic, so no password re-entry is required.
+async fn update_profile(
+    State(state): State<SharedState>,
+    Json(input): Json<ProfileInput>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let nickname = input.nickname.trim();
+    if nickname.chars().count() > 64 {
+        return Err(ApiError::bad_request("nickname must be at most 64 characters"));
+    }
+    validate_avatar(&input.avatar)?;
+    let res = sqlx::query("UPDATE admin SET nickname = ?, avatar = ? WHERE id = 1")
+        .bind(nickname)
+        .bind(&input.avatar)
+        .execute(&state.pool)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(ApiError::unauthorized("no admin"));
+    }
+    Ok(Json(json!({"ok": true, "nickname": nickname, "avatar": input.avatar})))
+}
+
+/// Avatars are small raster-image data URLs (the UI downscales to 128x128).
+fn validate_avatar(avatar: &str) -> ApiResult<()> {
+    const MAX_LEN: usize = 300_000; // ~220 KB of image data
+    if avatar.is_empty() {
+        return Ok(());
+    }
+    if avatar.len() > MAX_LEN {
+        return Err(ApiError::bad_request("avatar is too large"));
+    }
+    const PREFIXES: [&str; 4] = [
+        "data:image/png;base64,",
+        "data:image/jpeg;base64,",
+        "data:image/webp;base64,",
+        "data:image/gif;base64,",
+    ];
+    if !PREFIXES.iter().any(|p| avatar.starts_with(p)) {
+        return Err(ApiError::bad_request("avatar must be a PNG/JPEG/WebP/GIF data URL"));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ChangeUsernameInput {
+    current: String,
+    username: String,
+}
+
+async fn change_admin_username(
+    State(state): State<SharedState>,
+    Json(input): Json<ChangeUsernameInput>,
+) -> ApiResult<Json<serde_json::Value>> {
+    use sqlx::Row;
+    let row = sqlx::query("SELECT password_hash FROM admin WHERE id = 1")
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("no admin"))?;
+    let hash: String = row.try_get("password_hash")?;
+    if !auth::verify_password(&input.current, &hash) {
+        return Err(ApiError::unauthorized("current password is incorrect"));
+    }
+    validate_username(&input.username)?;
+    let username = input.username.trim();
+    sqlx::query("UPDATE admin SET username = ? WHERE id = 1")
+        .bind(username)
+        .execute(&state.pool)
+        .await?;
+    // Sessions stay valid: the password (the session secret) did not change.
+    Ok(Json(json!({"ok": true, "username": username})))
 }
 
 #[derive(Deserialize)]
@@ -388,7 +476,7 @@ async fn refresh_all(State(state): State<SharedState>) -> ApiResult<Json<serde_j
 async fn list_nodes(State(state): State<SharedState>) -> ApiResult<Json<serde_json::Value>> {
     use sqlx::Row;
     let rows = sqlx::query(
-        "SELECT n.outbound AS outbound, s.name AS sub_name, s.enabled AS enabled
+        "SELECT n.id AS id, n.outbound AS outbound, s.name AS sub_name, s.enabled AS enabled
          FROM nodes n JOIN subscriptions s ON s.id = n.subscription_id ORDER BY s.id, n.id",
     )
     .fetch_all(&state.pool)
@@ -397,6 +485,7 @@ async fn list_nodes(State(state): State<SharedState>) -> ApiResult<Json<serde_js
     for r in &rows {
         let o: serde_json::Value = serde_json::from_str(&r.try_get::<String, _>("outbound")?)?;
         nodes.push(json!({
+            "id": r.try_get::<i64, _>("id")?,
             "tag": o["tag"],
             "type": o["type"],
             "server": o["server"],
@@ -415,6 +504,7 @@ async fn list_nodes(State(state): State<SharedState>) -> ApiResult<Json<serde_js
             settings.tailscale.hostname.clone()
         };
         nodes.push(json!({
+            "id": "tailscale",
             "tag": crate::singbox::TAILSCALE_TAG,
             "type": "tailscale",
             "server": host,
@@ -424,6 +514,30 @@ async fn list_nodes(State(state): State<SharedState>) -> ApiResult<Json<serde_js
         }));
     }
     Ok(Json(json!({"nodes": nodes})))
+}
+
+/// Per-node detail preview: the redacted outbound (or Tailscale endpoint) JSON.
+async fn node_detail(State(state): State<SharedState>, Path(id): Path<String>) -> ApiResult<Json<serde_json::Value>> {
+    if id == "tailscale" {
+        let settings = db::load_settings(&state.pool).await?;
+        if !settings.tailscale.enabled {
+            return Err(ApiError::not_found("tailscale endpoint is disabled"));
+        }
+        let config = crate::singbox::generate(&[], &settings, None);
+        let mut ep = config["endpoints"][0].clone();
+        crate::singbox::redact_endpoint(&mut ep);
+        return Ok(Json(json!({"detail": ep})));
+    }
+    let id: i64 = id.parse().map_err(|_| ApiError::bad_request("invalid node id"))?;
+    use sqlx::Row;
+    let row = sqlx::query("SELECT outbound FROM nodes WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::not_found("node not found"))?;
+    let mut o: serde_json::Value = serde_json::from_str(&row.try_get::<String, _>("outbound")?)?;
+    crate::singbox::redact_outbound(&mut o);
+    Ok(Json(json!({"detail": o})))
 }
 
 async fn get_settings(State(state): State<SharedState>) -> ApiResult<Json<Settings>> {
