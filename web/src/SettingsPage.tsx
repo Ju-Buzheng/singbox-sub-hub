@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type CustomRule, type RuleAction, type RuleKind, type Settings } from "./api";
+import { setData, useData } from "./data";
 import { useI18n } from "./i18n";
-import { Button, Card, ErrorText, Field, Input, Select, Toggle } from "./ui";
+import { Button, Card, ErrorText, Field, Input, Loading, Select, Toggle } from "./ui";
 
 const RULE_ACTIONS: { value: RuleAction; label: "settings.rule.proxy" | "settings.rule.direct" | "settings.rule.reject" }[] = [
   { value: "proxy", label: "settings.rule.proxy" },
@@ -11,6 +12,8 @@ const RULE_ACTIONS: { value: RuleAction; label: "settings.rule.proxy" | "setting
 
 export function SettingsPage() {
   const { t } = useI18n();
+  const { data, error: loadError } = useData<Settings>("settings", "/api/settings");
+  // Local draft: edits stay here until saved; the shared cache only holds server state.
   const [settings, setSettings] = useState<Settings | null>(null);
   const [subnets, setSubnets] = useState("");
   const [error, setError] = useState("");
@@ -18,16 +21,14 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api<Settings>("/api/settings")
-      .then((s) => {
-        setSettings(s);
-        setSubnets(s.tailscale.subnets.join(", "));
-      })
-      .catch((e) => setError(String(e)));
-  }, []);
+    if (data && settings === null) {
+      setSettings(data);
+      setSubnets(data.tailscale.subnets.join(", "));
+    }
+  }, [data, settings]);
 
   if (!settings) {
-    return <Card><ErrorText>{error || t("settings.loading")}</ErrorText></Card>;
+    return <Card>{loadError ? <ErrorText>{loadError}</ErrorText> : <Loading rows={4} />}</Card>;
   }
 
   const ts = settings.tailscale;
@@ -56,6 +57,7 @@ export function SettingsPage() {
         },
       };
       const savedSettings = await api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+      setData("settings", savedSettings);
       setSettings(savedSettings);
       setSubnets(savedSettings.tailscale.subnets.join(", "));
       setSaved(true);

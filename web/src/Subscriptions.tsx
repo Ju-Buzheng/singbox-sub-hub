@@ -1,7 +1,8 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { api, fmtTime, type Subscription } from "./api";
+import { setData, useData } from "./data";
 import { useI18n, type Key } from "./i18n";
-import { Badge, Button, Card, ErrorText, Field, Input, Toggle } from "./ui";
+import { Badge, Button, Card, ErrorText, Field, Input, Loading, Toggle } from "./ui";
 
 interface FormState {
   id: number | null;
@@ -34,19 +35,11 @@ const STATUS_KINDS: Record<string, "ok" | "error" | "muted"> = {
 
 export function Subscriptions() {
   const { t } = useI18n();
-  const [subs, setSubs] = useState<Subscription[]>([]);
+  const { data, error: loadError, reload } = useData<{ subscriptions: Subscription[] }>("subs", "/api/subscriptions");
+  const subs = data?.subscriptions ?? [];
   const [form, setForm] = useState<FormState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<number | "all" | "form" | null>(null);
-
-  const load = useCallback(async () => {
-    const data = await api<{ subscriptions: Subscription[] }>("/api/subscriptions");
-    setSubs(data.subscriptions);
-  }, []);
-
-  useEffect(() => {
-    load().catch((e) => setError(String(e)));
-  }, [load]);
 
   function edit(s: Subscription) {
     setForm({
@@ -94,7 +87,7 @@ export function Subscriptions() {
         await api(`/api/subscriptions/${form.id}`, { method: "PUT", body: JSON.stringify(body) });
       }
       setForm(null);
-      await load();
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("subs.saveFailed"));
     } finally {
@@ -106,12 +99,19 @@ export function Subscriptions() {
     setBusy(id);
     setError("");
     try {
-      const data = await api<{ error?: string }>(
-        id === "all" ? "/api/refresh-all" : `/api/subscriptions/${id}/refresh`,
-        { method: "POST", body: "{}" },
-      );
-      if (data.error) setError(data.error);
-      await load();
+      if (id === "all") {
+        const data = await api<{ errors?: { name: string; error: string }[]; subscriptions: Subscription[] }>(
+          "/api/refresh-all",
+          { method: "POST", body: "{}" },
+        );
+        if (data.errors?.length) setError(data.errors.map((e) => `${e.name}: ${e.error}`).join("; "));
+        // The response already carries the fresh list; skip an extra round-trip.
+        setData("subs", { subscriptions: data.subscriptions });
+      } else {
+        const data = await api<{ error?: string }>(`/api/subscriptions/${id}/refresh`, { method: "POST", body: "{}" });
+        if (data.error) setError(data.error);
+        await reload();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("subs.refreshFailed"));
     } finally {
@@ -122,7 +122,7 @@ export function Subscriptions() {
   async function remove(s: Subscription) {
     if (!window.confirm(t("subs.confirmDelete", { name: s.name }))) return;
     await api(`/api/subscriptions/${s.id}`, { method: "DELETE" });
-    await load();
+    await reload();
   }
 
   async function toggle(s: Subscription) {
@@ -139,7 +139,7 @@ export function Subscriptions() {
         refresh_interval: s.refresh_interval,
       }),
     });
-    await load();
+    await reload();
   }
 
   return (
@@ -155,8 +155,9 @@ export function Subscriptions() {
           </div>
         }
       >
-        <ErrorText>{error}</ErrorText>
-        {subs.length === 0 && <p className="py-6 text-center text-sm text-zinc-500">{t("subs.empty")}</p>}
+        <ErrorText>{error || loadError}</ErrorText>
+        {data === null && !loadError && <Loading />}
+        {data !== null && subs.length === 0 && <p className="py-6 text-center text-sm text-zinc-500">{t("subs.empty")}</p>}
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {subs.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center gap-3 py-3">

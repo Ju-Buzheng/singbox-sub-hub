@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, UNAUTHORIZED_EVENT, type Profile } from "./api";
+import { prefetch } from "./data";
 import { Account } from "./Account";
 import { useI18n, type Key } from "./i18n";
 import { Login } from "./Login";
@@ -61,6 +62,9 @@ export default function App() {
       return;
     }
     api<Profile>("/api/me").then(setProfile).catch(() => {});
+    // Warm the two list tabs so their first open usually finds data ready.
+    prefetch("subs", "/api/subscriptions");
+    prefetch("nodes", "/api/nodes");
   }, [state]);
 
   const controls = (
