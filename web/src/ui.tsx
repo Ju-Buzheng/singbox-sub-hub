@@ -1,5 +1,6 @@
 import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useState } from "react";
 import { copyText } from "./api";
+import { useI18n } from "./i18n";
 
 export function Button({
   variant = "primary",
@@ -112,7 +113,8 @@ export function ErrorText({ children }: { children: ReactNode }) {
   return <p className="mt-2 text-sm text-red-600 dark:text-red-400">{children}</p>;
 }
 
-export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+export function CopyButton({ text, label }: { text: string; label?: string }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   return (
     <Button
@@ -124,7 +126,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
         }
       }}
     >
-      {copied ? "Copied ✓" : label}
+      {copied ? t("common.copied") : (label ?? t("common.copy"))}
     </Button>
   );
 }

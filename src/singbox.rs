@@ -115,7 +115,6 @@ pub fn generate(nodes: &[Value], settings: &Settings) -> Value {
         "rules": dns_rules,
         "final": "dns-proxy",
         "strategy": "prefer_ipv4",
-        "independent_cache": true,
     });
 
     // ---- route ----

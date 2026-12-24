@@ -11,11 +11,15 @@ RUN pnpm build
 # --- Rust build (frontend embedded via rust-embed) ---
 FROM rust:1-slim-bookworm AS build
 WORKDIR /app
+# Tolerate slow/flaky networks when fetching the crates.io index.
+ENV CARGO_NET_RETRY=10 \
+    CARGO_HTTP_TIMEOUT=120 \
+    CARGO_HTTP_LOW_SPEED_LIMIT=1
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY migrations migrations
 COPY src src
 COPY --from=web /app/web/dist web/dist
-RUN cargo build --release
+RUN cargo build --release --locked
 
 # --- Runtime ---
 FROM debian:bookworm-slim

@@ -418,7 +418,10 @@ async fn full_pipeline_fetch_parse_generate_serve() {
     let resp = send(&app, Request::builder().method("DELETE").uri(format!("/api/subscriptions/{sub_id}")).header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let v = body_json(send(&app, get_req("/api/nodes", Some(&cookie))).await).await;
-    assert_eq!(v["nodes"].as_array().unwrap().len(), 1);
+    // 1 Clash node + the enabled Tailscale endpoint
+    assert_eq!(v["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(v["nodes"][1]["type"], "tailscale");
+    assert_eq!(v["nodes"][1]["tag"], "tailscale-ep");
 }
 
 #[tokio::test]

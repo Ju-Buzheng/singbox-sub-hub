@@ -405,6 +405,24 @@ async fn list_nodes(State(state): State<SharedState>) -> ApiResult<Json<serde_js
             "enabled": r.try_get::<i64, _>("enabled")? != 0,
         }));
     }
+    // The Tailscale endpoint is not a parsed node but is part of every served config,
+    // so surface it here as well (Nodes page).
+    let settings = db::load_settings(&state.pool).await?;
+    if settings.tailscale.enabled {
+        let host = if settings.tailscale.hostname.is_empty() {
+            "tailnet".to_string()
+        } else {
+            settings.tailscale.hostname.clone()
+        };
+        nodes.push(json!({
+            "tag": crate::singbox::TAILSCALE_TAG,
+            "type": "tailscale",
+            "server": host,
+            "server_port": 0,
+            "subscription": "",
+            "enabled": true,
+        }));
+    }
     Ok(Json(json!({"nodes": nodes})))
 }
 

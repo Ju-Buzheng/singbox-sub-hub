@@ -1,8 +1,10 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "./api";
+import { useI18n } from "./i18n";
 import { Button, Card, ErrorText, Field, Input } from "./ui";
 
 export function Account({ onLogout }: { onLogout: () => void }) {
+  const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -22,7 +24,7 @@ export function Account({ onLogout }: { onLogout: () => void }) {
     setError("");
     setOk("");
     if (next !== confirm) {
-      setError("New entries do not match");
+      setError(t("account.mismatch"));
       return;
     }
     setBusy(true);
@@ -34,9 +36,9 @@ export function Account({ onLogout }: { onLogout: () => void }) {
       setCurrent("");
       setNext("");
       setConfirm("");
-      setOk("Updated. All other sessions were signed out.");
+      setOk(t("account.updated"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed");
+      setError(err instanceof Error ? err.message : t("account.updateFailed"));
     } finally {
       setBusy(false);
     }
@@ -49,29 +51,29 @@ export function Account({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className="space-y-4">
-      <Card title="Admin account">
+      <Card title={t("account.title")}>
         <p className="text-sm">
-          Signed in as <strong>{username || "…"}</strong>
+          {t("account.signedIn")} <strong>{username || "…"}</strong>
         </p>
         <div className="mt-3">
-          <Button variant="secondary" onClick={logout}>Sign out</Button>
+          <Button variant="secondary" onClick={logout}>{t("account.signOut")}</Button>
         </div>
       </Card>
 
-      <Card title="Change admin secret">
+      <Card title={t("account.changeTitle")}>
         <form onSubmit={changePw} className="max-w-sm space-y-3">
-          <Field label="Current">
+          <Field label={t("account.current")}>
             <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
           </Field>
-          <Field label="New" hint="At least 8 characters. Changing it signs out every session.">
+          <Field label={t("account.new")} hint={t("account.newHint")}>
             <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
           </Field>
-          <Field label="Confirm new">
+          <Field label={t("account.confirm")}>
             <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
           </Field>
           <ErrorText>{error}</ErrorText>
           {ok && <p className="text-sm text-emerald-600 dark:text-emerald-400">{ok}</p>}
-          <Button type="submit" disabled={busy}>{busy ? "…" : "Update"}</Button>
+          <Button type="submit" disabled={busy}>{busy ? "…" : t("account.update")}</Button>
         </form>
       </Card>
     </div>
