@@ -34,7 +34,11 @@ fn token_from_headers(headers: &HeaderMap) -> Option<String> {
         let decoded = String::from_utf8(decoded).ok()?;
         // Username is ignored; the token is the password (also accept it as username).
         let (user, pass) = decoded.split_once(':')?;
-        Some(if pass.is_empty() { user.to_string() } else { pass.to_string() })
+        Some(if pass.is_empty() {
+            user.to_string()
+        } else {
+            pass.to_string()
+        })
     } else {
         auth.strip_prefix("Bearer ").map(|t| t.trim().to_string())
     }
@@ -104,19 +108,31 @@ async fn serve(state: &SharedState, token: Option<String>, headers: &HeaderMap) 
         Ok(c) => c,
         Err(e) => {
             tracing::error!("config generation failed: {e:#}");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "config generation failed").into_response();
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "config generation failed",
+            )
+                .into_response();
         }
     };
     let body = match serde_json::to_string_pretty(&config) {
         Ok(b) => b,
-        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "serialization failed").into_response(),
+        Err(_) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "serialization failed").into_response()
+        }
     };
     (
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+            (
+                header::CONTENT_TYPE,
+                "application/json; charset=utf-8".to_string(),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
-            (header::HeaderName::from_static("profile-title"), "singbox-sub-hub".to_string()),
+            (
+                header::HeaderName::from_static("profile-title"),
+                "singbox-sub-hub".to_string(),
+            ),
             (
                 header::HeaderName::from_static("subscription-userinfo"),
                 "upload=0; download=0; total=0; expire=0".to_string(),

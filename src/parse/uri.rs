@@ -116,8 +116,14 @@ fn tls_from_query(q: &HashMap<String, String>, default_sni: &str, force: bool) -
 /// Build a sing-box transport object from URI query parameters.
 fn transport_from_query(q: &HashMap<String, String>) -> Option<Value> {
     let net = q.get("type").map(String::as_str).unwrap_or("tcp");
-    let path = q.get("path").filter(|s| !s.is_empty()).map(|s| decode_component(s));
-    let host = q.get("host").filter(|s| !s.is_empty()).map(|s| decode_component(s));
+    let path = q
+        .get("path")
+        .filter(|s| !s.is_empty())
+        .map(|s| decode_component(s));
+    let host = q
+        .get("host")
+        .filter(|s| !s.is_empty())
+        .map(|s| decode_component(s));
     match net {
         "ws" | "websocket" => {
             let mut t = Map::new();
@@ -196,7 +202,8 @@ fn split_query(body: &str) -> (&str, HashMap<String, String>) {
 fn parse_ss(rest: &str) -> Result<Value> {
     let (body, tag) = split_fragment(rest);
     let (body, _query) = split_query(body); // plugin params ignored (unsupported in sing-box ss)
-    let (method, password, server, port) = if let Some((userinfo, hostpart)) = body.rsplit_once('@') {
+    let (method, password, server, port) = if let Some((userinfo, hostpart)) = body.rsplit_once('@')
+    {
         // SIP002: userinfo is base64url or percent-encoded "method:secret"
         let decoded = if userinfo.contains(':') {
             decode_component(userinfo)
@@ -220,7 +227,11 @@ fn parse_ss(rest: &str) -> Result<Value> {
         let (server, port) = host_port(hostpart)?;
         (m.to_string(), p.to_string(), server, port)
     };
-    let tag = if tag.is_empty() { fallback_tag(&server, port) } else { tag };
+    let tag = if tag.is_empty() {
+        fallback_tag(&server, port)
+    } else {
+        tag
+    };
     Ok(json!({
         "type": "shadowsocks", "tag": tag,
         "server": server, "server_port": port,
@@ -263,7 +274,10 @@ fn parse_vmess(rest: &str) -> Result<Value> {
     out.insert("uuid".into(), json!(uuid));
     out.insert(
         "security".into(),
-        json!(v["scy"].as_str().filter(|s| !s.is_empty()).unwrap_or("auto")),
+        json!(v["scy"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("auto")),
     );
     let alter_id = match &v["aid"] {
         Value::Number(n) => n.as_u64().unwrap_or(0),
@@ -350,7 +364,11 @@ fn split_user_host(body: &str) -> Result<(String, String, u16, HashMap<String, S
 fn parse_vless(rest: &str) -> Result<Value> {
     let (body, tag) = split_fragment(rest);
     let (uuid, server, port, q) = split_user_host(body)?;
-    let tag = if tag.is_empty() { fallback_tag(&server, port) } else { tag };
+    let tag = if tag.is_empty() {
+        fallback_tag(&server, port)
+    } else {
+        tag
+    };
     let mut out = Map::new();
     out.insert("type".into(), json!("vless"));
     out.insert("tag".into(), json!(tag));
@@ -372,7 +390,11 @@ fn parse_vless(rest: &str) -> Result<Value> {
 fn parse_trojan(rest: &str) -> Result<Value> {
     let (body, tag) = split_fragment(rest);
     let (pw, server, port, q) = split_user_host(body)?;
-    let tag = if tag.is_empty() { fallback_tag(&server, port) } else { tag };
+    let tag = if tag.is_empty() {
+        fallback_tag(&server, port)
+    } else {
+        tag
+    };
     let mut out = Map::new();
     out.insert("type".into(), json!("trojan"));
     out.insert("tag".into(), json!(tag));
@@ -391,7 +413,11 @@ fn parse_trojan(rest: &str) -> Result<Value> {
 fn parse_hysteria2(rest: &str) -> Result<Value> {
     let (body, tag) = split_fragment(rest);
     let (auth, server, port, q) = split_user_host(body)?;
-    let tag = if tag.is_empty() { fallback_tag(&server, port) } else { tag };
+    let tag = if tag.is_empty() {
+        fallback_tag(&server, port)
+    } else {
+        tag
+    };
     let mut tls = Map::new();
     tls.insert("enabled".into(), json!(true));
     let sni = q
@@ -428,8 +454,8 @@ mod tests {
 
     #[test]
     fn ss_sip002_base64_userinfo() {
-        let userinfo = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode("aes-256-gcm:s3cr3t");
+        let userinfo =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("aes-256-gcm:s3cr3t");
         let uri = format!("ss://{userinfo}@example.com:8388#JMS%20HK");
         let n = parse_uri(&uri).unwrap();
         assert_eq!(n["type"], "shadowsocks");
@@ -504,7 +530,10 @@ mod tests {
         let n = parse_uri(&uri).unwrap();
         assert_eq!(n["server_port"], 2053);
         assert_eq!(n["alter_id"], 2);
-        assert_eq!(n["transport"], json!({"type": "grpc", "service_name": "svc"}));
+        assert_eq!(
+            n["transport"],
+            json!({"type": "grpc", "service_name": "svc"})
+        );
     }
 
     #[test]
@@ -558,7 +587,10 @@ mod tests {
         assert_eq!(n["password"], "authpw");
         assert_eq!(n["tls"]["alpn"], json!(["h3"]));
         assert_eq!(n["tls"]["insecure"], true);
-        assert_eq!(n["obfs"], json!({"type": "salamander", "password": "obfspw"}));
+        assert_eq!(
+            n["obfs"],
+            json!({"type": "salamander", "password": "obfspw"})
+        );
     }
 
     #[test]

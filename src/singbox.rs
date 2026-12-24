@@ -5,7 +5,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::models::{CustomRule, RuleAction, RuleKind, RoutingMode, Settings};
+use crate::models::{CustomRule, RoutingMode, RuleAction, RuleKind, Settings};
 
 pub const SELECTOR_TAG: &str = "proxy";
 pub const URLTEST_TAG: &str = "auto";
@@ -28,7 +28,9 @@ pub fn generate(nodes: &[Value], settings: &Settings, base_url: Option<&str>) ->
         .as_deref()
         .and_then(|b| b.split_once("://").map(|(_, rest)| rest))
         .map(|rest| strip_port(rest.split('/').next().unwrap_or(rest)));
-    let hub_ip = hub_host.as_deref().and_then(|h| h.parse::<std::net::IpAddr>().ok());
+    let hub_ip = hub_host
+        .as_deref()
+        .and_then(|h| h.parse::<std::net::IpAddr>().ok());
 
     let node_tags: Vec<String> = nodes
         .iter()
@@ -43,7 +45,11 @@ pub fn generate(nodes: &[Value], settings: &Settings, base_url: Option<&str>) ->
     }
     selector_members.extend(node_tags.iter().map(|t| json!(t)));
     selector_members.push(json!("direct"));
-    let default_member = if node_tags.is_empty() { "direct" } else { URLTEST_TAG };
+    let default_member = if node_tags.is_empty() {
+        "direct"
+    } else {
+        URLTEST_TAG
+    };
     outbounds.push(json!({
         "type": "selector", "tag": SELECTOR_TAG,
         "outbounds": selector_members,
@@ -237,7 +243,9 @@ fn strip_port(host: &str) -> String {
         return rest.split(']').next().unwrap_or(rest).to_string();
     }
     match host.rsplit_once(':') {
-        Some((h, port)) if !h.contains(':') && port.chars().all(|c| c.is_ascii_digit()) => h.to_string(),
+        Some((h, port)) if !h.contains(':') && port.chars().all(|c| c.is_ascii_digit()) => {
+            h.to_string()
+        }
         _ => host.to_string(),
     }
 }
@@ -303,7 +311,7 @@ pub fn redact(config: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{TailscaleSettings, RoutingSettings};
+    use crate::models::{RoutingSettings, TailscaleSettings};
 
     fn nodes() -> Vec<Value> {
         vec![
@@ -319,7 +327,9 @@ mod tests {
         let rules = c["route"]["rules"].as_array().unwrap();
         assert_eq!(rules[0], json!({"action": "sniff"}));
         assert_eq!(rules[1], json!({"protocol": "dns", "action": "hijack-dns"}));
-        assert!(rules.iter().any(|r| r["ip_is_private"] == true && r["outbound"] == "direct"));
+        assert!(rules
+            .iter()
+            .any(|r| r["ip_is_private"] == true && r["outbound"] == "direct"));
         assert_eq!(c["route"]["default_domain_resolver"], "dns-local");
         assert_eq!(c["route"]["final"], "proxy");
         let text = c.to_string();
@@ -343,7 +353,11 @@ mod tests {
         assert_eq!(c["dns"]["servers"][1]["type"], "https");
         assert_eq!(c["dns"]["servers"][1]["domain_resolver"], "dns-local");
         // cn direct rule sets
-        assert!(c["route"]["rule_set"].as_array().unwrap().iter().any(|r| r["tag"] == "geoip-cn"));
+        assert!(c["route"]["rule_set"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["tag"] == "geoip-cn"));
         // no AAAA handed to apps: direct dials must not try IPv6 on v4-only links
         assert_eq!(c["dns"]["strategy"], "ipv4_only");
     }
@@ -386,13 +400,23 @@ mod tests {
         assert!(ep.get("auth_key").is_none());
         // routes
         let rules = c["route"]["rules"].as_array().unwrap();
-        assert!(rules.iter().any(|r| r["ip_cidr"] == json!(["100.64.0.0/10", "192.168.50.0/24"])
-            && r["outbound"] == "tailscale-ep"));
-        assert!(rules.iter().any(|r| r["domain_suffix"] == json!(["ts.net"]) && r["outbound"] == "tailscale-ep"));
+        assert!(rules.iter().any(
+            |r| r["ip_cidr"] == json!(["100.64.0.0/10", "192.168.50.0/24"])
+                && r["outbound"] == "tailscale-ep"
+        ));
+        assert!(rules
+            .iter()
+            .any(|r| r["domain_suffix"] == json!(["ts.net"]) && r["outbound"] == "tailscale-ep"));
         // magicdns
-        assert!(c["dns"]["servers"].as_array().unwrap().iter()
+        assert!(c["dns"]["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
             .any(|s| s["tag"] == "dns-tailscale" && s["server"] == "100.100.100.100"));
-        assert_eq!(c["dns"]["rules"][0], json!({"domain_suffix": ["ts.net"], "server": "dns-tailscale"}));
+        assert_eq!(
+            c["dns"]["rules"][0],
+            json!({"domain_suffix": ["ts.net"], "server": "dns-tailscale"})
+        );
     }
 
     #[test]
@@ -421,7 +445,10 @@ mod tests {
     #[test]
     fn global_mode_drops_cn_rules() {
         let settings = Settings {
-            routing: RoutingSettings { mode: RoutingMode::Global, ..Default::default() },
+            routing: RoutingSettings {
+                mode: RoutingMode::Global,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let c = generate(&nodes(), &settings, None);
@@ -456,34 +483,76 @@ mod tests {
         };
         let c = generate(&nodes(), &settings, None);
         let rules = c["route"]["rules"].as_array().unwrap();
-        assert!(rules.iter().any(|r| r["network"] == "udp" && r["port"] == json!([443]) && r["action"] == "reject"));
-        assert!(rules.iter().any(|r| r["rule_set"] == json!(["geosite-category-ads-all"]) && r["action"] == "reject"));
-        assert!(rules.iter().any(|r| r["domain_suffix"] == json!(["corp.example.com"]) && r["outbound"] == "direct"));
-        assert!(rules.iter().any(|r| r["ip_cidr"] == json!(["10.99.0.0/16"]) && r["action"] == "reject"));
-        assert!(c["dns"]["servers"].as_array().unwrap().iter().any(|s| s["type"] == "fakeip"));
-        assert!(c["dns"]["rules"].as_array().unwrap().iter()
+        assert!(rules.iter().any(|r| r["network"] == "udp"
+            && r["port"] == json!([443])
+            && r["action"] == "reject"));
+        assert!(rules.iter().any(
+            |r| r["rule_set"] == json!(["geosite-category-ads-all"]) && r["action"] == "reject"
+        ));
+        assert!(rules.iter().any(
+            |r| r["domain_suffix"] == json!(["corp.example.com"]) && r["outbound"] == "direct"
+        ));
+        assert!(rules
+            .iter()
+            .any(|r| r["ip_cidr"] == json!(["10.99.0.0/16"]) && r["action"] == "reject"));
+        assert!(c["dns"]["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["type"] == "fakeip"));
+        assert!(c["dns"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
             .any(|r| r["query_type"] == json!(["A", "AAAA"]) && r["server"] == "dns-fake"));
     }
 
     #[test]
     fn base_url_self_hosts_rulesets_and_bypasses_proxy() {
-        let c = generate(&nodes(), &Settings::default(), Some("https://hub.example.com/"));
+        let c = generate(
+            &nodes(),
+            &Settings::default(),
+            Some("https://hub.example.com/"),
+        );
         let sets = c["route"]["rule_set"].as_array().unwrap();
         assert!(sets.iter().all(|r| r["url"]
-            == json!(format!("https://hub.example.com/ruleset/{}.srs", r["tag"].as_str().unwrap()))));
+            == json!(format!(
+                "https://hub.example.com/ruleset/{}.srs",
+                r["tag"].as_str().unwrap()
+            ))));
         assert!(sets.iter().all(|r| r["download_detour"] == "direct"));
         let rules = c["route"]["rules"].as_array().unwrap();
-        assert!(rules.iter().any(|r| r["domain_suffix"] == json!(["hub.example.com"]) && r["outbound"] == "direct"));
-        assert_eq!(c["dns"]["rules"][0], json!({"domain_suffix": ["hub.example.com"], "server": "dns-local"}));
+        assert!(
+            rules
+                .iter()
+                .any(|r| r["domain_suffix"] == json!(["hub.example.com"])
+                    && r["outbound"] == "direct")
+        );
+        assert_eq!(
+            c["dns"]["rules"][0],
+            json!({"domain_suffix": ["hub.example.com"], "server": "dns-local"})
+        );
         // IP origin with port becomes a /32 direct rule, not a domain rule
-        let c = generate(&nodes(), &Settings::default(), Some("http://192.168.20.18:8080"));
+        let c = generate(
+            &nodes(),
+            &Settings::default(),
+            Some("http://192.168.20.18:8080"),
+        );
         let rules = c["route"]["rules"].as_array().unwrap();
-        assert!(rules.iter().any(|r| r["ip_cidr"] == json!(["192.168.20.18/32"]) && r["outbound"] == "direct"));
-        assert!(!c["dns"]["rules"].as_array().unwrap().iter()
+        assert!(rules
+            .iter()
+            .any(|r| r["ip_cidr"] == json!(["192.168.20.18/32"]) && r["outbound"] == "direct"));
+        assert!(!c["dns"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
             .any(|r| r.get("domain_suffix").is_some()));
         // no origin: upstream GitHub URLs remain
         let c = generate(&nodes(), &Settings::default(), None);
-        assert!(c["route"]["rule_set"][0]["url"].as_str().unwrap().starts_with("https://raw.githubusercontent.com"));
+        assert!(c["route"]["rule_set"][0]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://raw.githubusercontent.com"));
     }
 
     #[test]

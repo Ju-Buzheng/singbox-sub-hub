@@ -110,7 +110,8 @@ fn client_ip(headers: &HeaderMap, conn: Option<&SocketAddr>, trust_proxy: bool) 
             }
         }
     }
-    conn.map(|a| a.ip().to_string()).unwrap_or_else(|| "unknown".into())
+    conn.map(|a| a.ip().to_string())
+        .unwrap_or_else(|| "unknown".into())
 }
 
 // ---------- public handlers ----------
@@ -122,7 +123,10 @@ async fn admin_exists(state: &SharedState) -> anyhow::Result<bool> {
     Ok(row.is_some())
 }
 
-async fn status(State(state): State<SharedState>, req: Request) -> ApiResult<Json<serde_json::Value>> {
+async fn status(
+    State(state): State<SharedState>,
+    req: Request,
+) -> ApiResult<Json<serde_json::Value>> {
     let authed = match req
         .headers()
         .get(header::COOKIE)
@@ -145,11 +149,20 @@ struct SetupInput {
     password: String,
 }
 
-async fn setup(State(state): State<SharedState>, Json(input): Json<SetupInput>) -> ApiResult<Response> {
+async fn setup(
+    State(state): State<SharedState>,
+    Json(input): Json<SetupInput>,
+) -> ApiResult<Response> {
     if admin_exists(&state).await? {
-        return Err(ApiError(StatusCode::CONFLICT, "admin already initialized".into()));
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "admin already initialized".into(),
+        ));
     }
-    let SetupInput { username, password: pw } = input;
+    let SetupInput {
+        username,
+        password: pw,
+    } = input;
     validate_credentials(&username, &pw)?;
     let hash = auth::hash_password(&pw).map_err(ApiError::from)?;
     sqlx::query("INSERT INTO admin (id, username, password_hash) VALUES (1, ?, ?)")
@@ -160,7 +173,10 @@ async fn setup(State(state): State<SharedState>, Json(input): Json<SetupInput>) 
     let (token, ttl) = create_session(&state).await?;
     Ok((
         StatusCode::CREATED,
-        [(header::SET_COOKIE, auth::session_cookie(&token, ttl, state.config.cookie_secure))],
+        [(
+            header::SET_COOKIE,
+            auth::session_cookie(&token, ttl, state.config.cookie_secure),
+        )],
         Json(json!({"ok": true})),
     )
         .into_response())
@@ -176,7 +192,9 @@ fn validate_username(username: &str) -> ApiResult<()> {
 fn validate_credentials(username: &str, pw: &str) -> ApiResult<()> {
     validate_username(username)?;
     if pw.len() < 8 {
-        return Err(ApiError::bad_request("password must be at least 8 characters"));
+        return Err(ApiError::bad_request(
+            "password must be at least 8 characters",
+        ));
     }
     Ok(())
 }
@@ -195,7 +213,10 @@ async fn login(
 ) -> ApiResult<Response> {
     let ip = client_ip(&headers, Some(&conn.0), state.config.trust_proxy);
     if !state.limiter.check_and_record(&ip) {
-        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many login attempts, try again later".into()));
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many login attempts, try again later".into(),
+        ));
     }
     use sqlx::Row;
     let row = sqlx::query("SELECT username, password_hash FROM admin WHERE id = 1")
@@ -215,7 +236,10 @@ async fn login(
     state.limiter.clear(&ip);
     let (token, ttl) = create_session(&state).await?;
     Ok((
-        [(header::SET_COOKIE, auth::session_cookie(&token, ttl, state.config.cookie_secure))],
+        [(
+            header::SET_COOKIE,
+            auth::session_cookie(&token, ttl, state.config.cookie_secure),
+        )],
         Json(json!({"ok": true})),
     )
         .into_response())
@@ -236,7 +260,10 @@ async fn logout(State(state): State<SharedState>, req: Request) -> ApiResult<Res
             .await?;
     }
     Ok((
-        [(header::SET_COOKIE, auth::expired_cookie(state.config.cookie_secure))],
+        [(
+            header::SET_COOKIE,
+            auth::expired_cookie(state.config.cookie_secure),
+        )],
         Json(json!({"ok": true})),
     )
         .into_response())
@@ -270,7 +297,9 @@ async fn update_profile(
 ) -> ApiResult<Json<serde_json::Value>> {
     let nickname = input.nickname.trim();
     if nickname.chars().count() > 64 {
-        return Err(ApiError::bad_request("nickname must be at most 64 characters"));
+        return Err(ApiError::bad_request(
+            "nickname must be at most 64 characters",
+        ));
     }
     validate_avatar(&input.avatar)?;
     let res = sqlx::query("UPDATE admin SET nickname = ?, avatar = ? WHERE id = 1")
@@ -281,7 +310,9 @@ async fn update_profile(
     if res.rows_affected() == 0 {
         return Err(ApiError::unauthorized("no admin"));
     }
-    Ok(Json(json!({"ok": true, "nickname": nickname, "avatar": input.avatar})))
+    Ok(Json(
+        json!({"ok": true, "nickname": nickname, "avatar": input.avatar}),
+    ))
 }
 
 /// Avatars are small raster-image data URLs (the UI downscales to 128x128).
@@ -300,7 +331,9 @@ fn validate_avatar(avatar: &str) -> ApiResult<()> {
         "data:image/gif;base64,",
     ];
     if !PREFIXES.iter().any(|p| avatar.starts_with(p)) {
-        return Err(ApiError::bad_request("avatar must be a PNG/JPEG/WebP/GIF data URL"));
+        return Err(ApiError::bad_request(
+            "avatar must be a PNG/JPEG/WebP/GIF data URL",
+        ));
     }
     Ok(())
 }
@@ -354,7 +387,9 @@ async fn change_admin_pw(
         return Err(ApiError::unauthorized("current password is incorrect"));
     }
     if input.new.len() < 8 {
-        return Err(ApiError::bad_request("new password must be at least 8 characters"));
+        return Err(ApiError::bad_request(
+            "new password must be at least 8 characters",
+        ));
     }
     let new_hash = auth::hash_password(&input.new).map_err(ApiError::from)?;
     sqlx::query("UPDATE admin SET password_hash = ? WHERE id = 1")
@@ -362,10 +397,15 @@ async fn change_admin_pw(
         .execute(&state.pool)
         .await?;
     // Invalidate every session, then issue a fresh one for this client.
-    sqlx::query("DELETE FROM sessions").execute(&state.pool).await?;
+    sqlx::query("DELETE FROM sessions")
+        .execute(&state.pool)
+        .await?;
     let (token, ttl) = create_session(&state).await?;
     Ok((
-        [(header::SET_COOKIE, auth::session_cookie(&token, ttl, state.config.cookie_secure))],
+        [(
+            header::SET_COOKIE,
+            auth::session_cookie(&token, ttl, state.config.cookie_secure),
+        )],
         Json(json!({"ok": true})),
     )
         .into_response())
@@ -374,10 +414,15 @@ async fn change_admin_pw(
 // ---------- subscriptions ----------
 
 async fn list_subs(State(state): State<SharedState>) -> ApiResult<Json<serde_json::Value>> {
-    Ok(Json(json!({"subscriptions": db::list_subscriptions(&state.pool).await?})))
+    Ok(Json(
+        json!({"subscriptions": db::list_subscriptions(&state.pool).await?}),
+    ))
 }
 
-async fn create_sub(State(state): State<SharedState>, Json(input): Json<SubscriptionInput>) -> ApiResult<Response> {
+async fn create_sub(
+    State(state): State<SharedState>,
+    Json(input): Json<SubscriptionInput>,
+) -> ApiResult<Response> {
     input.validate().map_err(ApiError::bad_request)?;
     let id = insert_sub(&state, &input).await?;
     let sub = db::get_subscription(&state.pool, id)
@@ -390,7 +435,11 @@ async fn create_sub(State(state): State<SharedState>, Json(input): Json<Subscrip
 }
 
 async fn insert_sub(state: &SharedState, input: &SubscriptionInput) -> anyhow::Result<i64> {
-    let headers = if input.headers.is_null() { json!({}) } else { input.headers.clone() };
+    let headers = if input.headers.is_null() {
+        json!({})
+    } else {
+        input.headers.clone()
+    };
     let row = sqlx::query(
         "INSERT INTO subscriptions (name, url, enabled, user_agent, headers, include_regex, exclude_regex, refresh_interval)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
@@ -418,7 +467,11 @@ async fn update_sub(
     if db::get_subscription(&state.pool, id).await?.is_none() {
         return Err(ApiError::not_found("subscription not found"));
     }
-    let headers = if input.headers.is_null() { json!({}) } else { input.headers.clone() };
+    let headers = if input.headers.is_null() {
+        json!({})
+    } else {
+        input.headers.clone()
+    };
     sqlx::query(
         "UPDATE subscriptions SET name = ?, url = ?, enabled = ?, user_agent = ?, headers = ?, include_regex = ?, exclude_regex = ?, refresh_interval = ? WHERE id = ?",
     )
@@ -437,7 +490,10 @@ async fn update_sub(
     Ok(Json(json!({"subscription": sub})))
 }
 
-async fn delete_sub(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Json<serde_json::Value>> {
+async fn delete_sub(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<serde_json::Value>> {
     let res = sqlx::query("DELETE FROM subscriptions WHERE id = ?")
         .bind(id)
         .execute(&state.pool)
@@ -448,7 +504,10 @@ async fn delete_sub(State(state): State<SharedState>, Path(id): Path<i64>) -> Ap
     Ok(Json(json!({"ok": true})))
 }
 
-async fn refresh_sub(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Json<serde_json::Value>> {
+async fn refresh_sub(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<serde_json::Value>> {
     let sub = db::get_subscription(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found("subscription not found"))?;
@@ -456,7 +515,9 @@ async fn refresh_sub(State(state): State<SharedState>, Path(id): Path<i64>) -> A
     let sub = db::get_subscription(&state.pool, id).await?.unwrap();
     match result {
         Ok(_) => Ok(Json(json!({"subscription": sub}))),
-        Err(e) => Ok(Json(json!({"subscription": sub, "error": format!("{e:#}")}))),
+        Err(e) => Ok(Json(
+            json!({"subscription": sub, "error": format!("{e:#}")}),
+        )),
     }
 }
 
@@ -468,7 +529,9 @@ async fn refresh_all(State(state): State<SharedState>) -> ApiResult<Json<serde_j
             errors.push(json!({"name": sub.name, "error": format!("{e:#}")}));
         }
     }
-    Ok(Json(json!({"ok": true, "errors": errors, "subscriptions": db::list_subscriptions(&state.pool).await?})))
+    Ok(Json(
+        json!({"ok": true, "errors": errors, "subscriptions": db::list_subscriptions(&state.pool).await?}),
+    ))
 }
 
 // ---------- nodes / settings / preview ----------
@@ -517,7 +580,10 @@ async fn list_nodes(State(state): State<SharedState>) -> ApiResult<Json<serde_js
 }
 
 /// Per-node detail preview: the redacted outbound (or Tailscale endpoint) JSON.
-async fn node_detail(State(state): State<SharedState>, Path(id): Path<String>) -> ApiResult<Json<serde_json::Value>> {
+async fn node_detail(
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
     if id == "tailscale" {
         let settings = db::load_settings(&state.pool).await?;
         if !settings.tailscale.enabled {
@@ -528,7 +594,9 @@ async fn node_detail(State(state): State<SharedState>, Path(id): Path<String>) -
         crate::singbox::redact_endpoint(&mut ep);
         return Ok(Json(json!({"detail": ep})));
     }
-    let id: i64 = id.parse().map_err(|_| ApiError::bad_request("invalid node id"))?;
+    let id: i64 = id
+        .parse()
+        .map_err(|_| ApiError::bad_request("invalid node id"))?;
     use sqlx::Row;
     let row = sqlx::query("SELECT outbound FROM nodes WHERE id = ?")
         .bind(id)
@@ -544,7 +612,10 @@ async fn get_settings(State(state): State<SharedState>) -> ApiResult<Json<Settin
     Ok(Json(db::load_settings(&state.pool).await?))
 }
 
-async fn put_settings(State(state): State<SharedState>, Json(settings): Json<Settings>) -> ApiResult<Json<Settings>> {
+async fn put_settings(
+    State(state): State<SharedState>,
+    Json(settings): Json<Settings>,
+) -> ApiResult<Json<Settings>> {
     validate_settings(&settings).map_err(ApiError::bad_request)?;
     db::save_settings(&state.pool, &settings).await?;
     Ok(Json(settings))
@@ -579,7 +650,9 @@ fn validate_cidr(cidr: &str) -> Result<(), String> {
         .split_once('/')
         .ok_or_else(|| format!("invalid CIDR {cidr:?}: expected a.b.c.d/nn"))?;
     let ip: std::net::IpAddr = ip.parse().map_err(|_| format!("invalid CIDR IP {ip:?}"))?;
-    let prefix: u8 = prefix.parse().map_err(|_| format!("invalid CIDR prefix {prefix:?}"))?;
+    let prefix: u8 = prefix
+        .parse()
+        .map_err(|_| format!("invalid CIDR prefix {prefix:?}"))?;
     let max = if ip.is_ipv4() { 32 } else { 128 };
     if prefix > max {
         return Err(format!("invalid CIDR prefix {prefix} for {ip}"));
@@ -609,18 +682,23 @@ struct TokenInput {
     name: String,
 }
 
-async fn create_token(State(state): State<SharedState>, Json(input): Json<TokenInput>) -> ApiResult<Response> {
+async fn create_token(
+    State(state): State<SharedState>,
+    Json(input): Json<TokenInput>,
+) -> ApiResult<Response> {
     if input.name.trim().is_empty() || input.name.trim().len() > 64 {
         return Err(ApiError::bad_request("token name must be 1-64 characters"));
     }
     let token = auth::random_token();
     use sqlx::Row;
-    let row = sqlx::query("INSERT INTO tokens (name, token, created_at) VALUES (?, ?, ?) RETURNING id, created_at")
-        .bind(input.name.trim())
-        .bind(&token)
-        .bind(db::now())
-        .fetch_one(&state.pool)
-        .await?;
+    let row = sqlx::query(
+        "INSERT INTO tokens (name, token, created_at) VALUES (?, ?, ?) RETURNING id, created_at",
+    )
+    .bind(input.name.trim())
+    .bind(&token)
+    .bind(db::now())
+    .fetch_one(&state.pool)
+    .await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({"token": {"id": row.try_get::<i64, _>("id")?, "name": input.name.trim(), "token": token, "created_at": row.try_get::<i64, _>("created_at")?}})),
@@ -628,7 +706,10 @@ async fn create_token(State(state): State<SharedState>, Json(input): Json<TokenI
         .into_response())
 }
 
-async fn rotate_token(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Json<serde_json::Value>> {
+async fn rotate_token(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<serde_json::Value>> {
     let token = auth::random_token();
     let res = sqlx::query("UPDATE tokens SET token = ? WHERE id = ?")
         .bind(&token)
@@ -641,7 +722,10 @@ async fn rotate_token(State(state): State<SharedState>, Path(id): Path<i64>) -> 
     Ok(Json(json!({"ok": true, "token": token})))
 }
 
-async fn delete_token(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Json<serde_json::Value>> {
+async fn delete_token(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<serde_json::Value>> {
     let res = sqlx::query("DELETE FROM tokens WHERE id = ?")
         .bind(id)
         .execute(&state.pool)

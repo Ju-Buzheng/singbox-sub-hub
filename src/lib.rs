@@ -45,7 +45,9 @@ pub async fn bootstrap_admin(state: &SharedState) -> anyhow::Result<()> {
     } else if let Some(pw) = &state.config.admin_password {
         auth::hash_password(pw)?
     } else {
-        anyhow::bail!("ADMIN_USERNAME is set but neither ADMIN_PASSWORD nor ADMIN_PASSWORD_HASH is provided");
+        anyhow::bail!(
+            "ADMIN_USERNAME is set but neither ADMIN_PASSWORD nor ADMIN_PASSWORD_HASH is provided"
+        );
     };
     sqlx::query("INSERT INTO admin (id, username, password_hash) VALUES (1, ?, ?)")
         .bind(username)

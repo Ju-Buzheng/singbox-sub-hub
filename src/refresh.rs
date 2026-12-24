@@ -128,7 +128,7 @@ pub async fn collect_nodes(
 ) -> anyhow::Result<Vec<serde_json::Value>> {
     let named = db::enabled_nodes(pool).await?;
     let nodes = parse::dedup_tags(named);
-    Ok(parse::filter_nodes(nodes, &settings.include_regex, &settings.exclude_regex)?)
+    parse::filter_nodes(nodes, &settings.include_regex, &settings.exclude_regex)
 }
 
 pub fn spawn_background(state: SharedState) {
