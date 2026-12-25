@@ -13,7 +13,8 @@ const en = {
   "lang.toggleAria": "Switch language",
   "tab.subscriptions": "Subscriptions",
   "tab.nodes": "Nodes & Preview",
-  "tab.settings": "Tailscale & Routing",
+  "tab.tailscale": "Tailscale",
+  "tab.routing": "Routing",
   "tab.tokens": "Tokens & Import",
   "tab.account": "Account",
   "common.copy": "Copy",
@@ -125,8 +126,6 @@ const en = {
   "nodes.detailFailed": "Failed to load node details",
 
   // settings
-  "settings.title": "Tailscale & Routing",
-  "settings.subtitle": "Configure the native Tailscale endpoint, routing mode, custom rules, and global node filters.",
   "settings.loading": "Loading settings…",
   "settings.tsTitle": "Tailscale endpoint",
   "settings.tsDesc": "Attach a native sing-box 1.12+ Tailscale endpoint so devices can reach your tailnet without running a separate VPN app.",
@@ -267,7 +266,8 @@ const zh: Record<Key, string> = {
   "lang.toggleAria": "切换界面语言",
   "tab.subscriptions": "订阅",
   "tab.nodes": "节点与预览",
-  "tab.settings": "Tailscale 与路由",
+  "tab.tailscale": "Tailscale",
+  "tab.routing": "路由",
   "tab.tokens": "令牌与导入",
   "tab.account": "账号",
   "common.copy": "复制",
@@ -375,8 +375,6 @@ const zh: Record<Key, string> = {
   "nodes.detailTitle": "脱敏节点 JSON",
   "nodes.detailFailed": "加载节点详情失败",
 
-  "settings.title": "Tailscale 与路由",
-  "settings.subtitle": "配置原生 Tailscale 端点、分流模式、自定义规则及全局节点过滤。",
   "settings.loading": "加载设置中…",
   "settings.tsTitle": "Tailscale 端点",
   "settings.tsDesc": "启用 sing-box 1.12+ 原生 Tailscale 端点，无需额外开启官方 VPN 应用即可访问 tailnet。",

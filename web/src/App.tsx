@@ -4,20 +4,22 @@ import { prefetch } from "./data";
 import { Account } from "./Account";
 import { BrandIcon } from "./BrandIcon";
 import { useI18n, type Key } from "./i18n";
-import { IconGlobe, IconKey, IconLayers, IconMoon, IconRoute, IconServer, IconSun } from "./Icons";
+import { IconGlobe, IconKey, IconLayers, IconMoon, IconRoute, IconServer, IconSun, IconTailscale } from "./Icons";
 import { Login } from "./Login";
 import { Nodes } from "./Nodes";
-import { SettingsPage } from "./SettingsPage";
+import { RoutingPage } from "./RoutingPage";
 import { Subscriptions } from "./Subscriptions";
+import { TailscalePage } from "./TailscalePage";
 import { Tokens } from "./Tokens";
 import { Avatar } from "./ui";
 
-type Tab = "subscriptions" | "nodes" | "settings" | "tokens" | "account";
+type Tab = "subscriptions" | "nodes" | "tailscale" | "routing" | "tokens" | "account";
 
 const NAV_TABS: { id: Exclude<Tab, "account">; label: Key; icon: ReactNode }[] = [
   { id: "subscriptions", label: "tab.subscriptions", icon: <IconLayers className="h-4 w-4 shrink-0" /> },
   { id: "nodes", label: "tab.nodes", icon: <IconServer className="h-4 w-4 shrink-0" /> },
-  { id: "settings", label: "tab.settings", icon: <IconRoute className="h-4 w-4 shrink-0" /> },
+  { id: "tailscale", label: "tab.tailscale", icon: <IconTailscale className="h-4 w-4 shrink-0" /> },
+  { id: "routing", label: "tab.routing", icon: <IconRoute className="h-4 w-4 shrink-0" /> },
   { id: "tokens", label: "tab.tokens", icon: <IconKey className="h-4 w-4 shrink-0" /> },
 ];
 
@@ -266,7 +268,13 @@ export default function App() {
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
           {tab === "subscriptions" && <Subscriptions />}
           {tab === "nodes" && <Nodes />}
-          {tab === "settings" && <SettingsPage />}
+          {/* Both settings tabs stay mounted so an unsaved draft survives switching between them. */}
+          <div hidden={tab !== "tailscale"}>
+            <TailscalePage />
+          </div>
+          <div hidden={tab !== "routing"}>
+            <RoutingPage />
+          </div>
           {tab === "tokens" && <Tokens />}
           {tab === "account" && (
             <Account profile={profile} onProfile={setProfile} onLogout={() => setState("login")} />
