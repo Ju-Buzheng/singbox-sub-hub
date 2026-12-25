@@ -72,6 +72,13 @@ opening a pull request. Official references behind these conventions are in
 - Use `Cargo.lock` with `--locked`, and `web/pnpm-lock.yaml` plus `tools/commitlint/pnpm-lock.yaml`
   with `--frozen-lockfile`; dependency changes must update lockfiles intentionally rather than
   letting CI rewrite them.
+- Follow the trunk-based topic-branch rules in
+  [CONTRIBUTING.md](CONTRIBUTING.md#branching-model): branch from current `main`, use
+  `<type>/<short-description>`, and target `main` with a focused PR.
+- The root `Cargo.toml` owns the application version. Keep it, the application entry in
+  `Cargo.lock`, and `web/package.json` synchronized. Follow
+  [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for SemVer, dedicated release version
+  changes, annotated `vX.Y.Z` tags, and release artifacts; do not bump versions in feature PRs.
 - Run the checks for every changed surface using [CONTRIBUTING.md](CONTRIBUTING.md#verification).
   Add and run focused regression tests for behavior changes, and report only checks actually run.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages) for commits and PR titles. Use the
