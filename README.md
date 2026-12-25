@@ -58,7 +58,7 @@ docker compose up -d --build
 Open `http://localhost:8080`, sign in with the bootstrap admin account, then:
 
 1. **Subscriptions** → add your upstream URL(s) → Refresh.
-2. **Tailscale & Routing** → enable Tailscale, pick a routing profile → Save.
+2. **Tailscale** → enable the Tailscale endpoint → Save; **Routing** → pick a routing profile → Save.
 3. **Tokens & Import** → create a token per device → copy the URL / SFA link / QR.
 
 ## Quick start (binary)
@@ -127,7 +127,7 @@ never appear in the output.
 
 ## Tailscale
 
-Enable the endpoint under **Tailscale & Routing**. The generated config contains:
+Enable the endpoint under the **Tailscale** tab. The generated config contains:
 
 - `endpoints: [{ "type": "tailscale", "tag": "tailscale-ep", "state_directory": "tailscale", ... }]`
 - route rules sending `100.64.0.0/10`, your extra tailnet CIDRs and the MagicDNS suffix
