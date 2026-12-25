@@ -1,7 +1,18 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Profile } from "./api";
 import { useI18n } from "./i18n";
-import { Avatar, Button, Card, ErrorText, Field, Input } from "./ui";
+import { IconLogOut, IconUpload } from "./Icons";
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  ErrorText,
+  Field,
+  Input,
+  PageHeader,
+  Panel,
+} from "./ui";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const AVATAR_SIZE = 128;
@@ -22,7 +33,17 @@ async function fileToAvatar(file: File): Promise<string> {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("canvas unavailable");
     const side = Math.min(img.width, img.height);
-    ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
+    ctx.drawImage(
+      img,
+      (img.width - side) / 2,
+      (img.height - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      AVATAR_SIZE,
+      AVATAR_SIZE,
+    );
     return canvas.toDataURL("image/webp", 0.85);
   } finally {
     URL.revokeObjectURL(url);
@@ -117,7 +138,11 @@ export function Account({
         method: "POST",
         body: JSON.stringify({ current: unCurrent, username: newUsername }),
       });
-      onProfile({ nickname: profile?.nickname ?? "", avatar: profile?.avatar ?? "", username: d.username });
+      onProfile({
+        nickname: profile?.nickname ?? "",
+        avatar: profile?.avatar ?? "",
+        username: d.username,
+      });
       setNewUsername("");
       setUnCurrent("");
       setUnOk(t("account.usernameUpdated"));
@@ -158,89 +183,194 @@ export function Account({
     onLogout();
   }
 
+  const displayName = profile?.nickname || username || "…";
+
   return (
-    <div className="space-y-4">
-      <Card title={t("account.title")}>
-        <div className="flex items-center gap-3">
-          <Avatar src={profile?.avatar || undefined} name={profile?.nickname || username} className="h-12 w-12 text-lg" />
-          <div>
-            <p className="text-sm">
-              {t("account.signedIn")} <strong>{username || "…"}</strong>
-            </p>
-            {profile?.nickname && <p className="text-xs text-zinc-500">{profile.nickname}</p>}
-          </div>
-        </div>
-        <div className="mt-3">
-          <Button variant="secondary" onClick={logout}>{t("account.signOut")}</Button>
-        </div>
-      </Card>
+    <div className="space-y-8">
+      <PageHeader
+        title={t("account.title")}
+        description={t("account.subtitle")}
+        actions={
+          <Button variant="secondary" onClick={logout}>
+            <IconLogOut className="h-4 w-4" />
+            <span>{t("account.signOut")}</span>
+          </Button>
+        }
+      />
 
-      <Card title={t("account.profileTitle")}>
-        <form onSubmit={saveProfile} className="max-w-sm space-y-3">
-          <Field label={t("account.nickname")} hint={t("account.nicknameHint")}>
-            <Input value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={64} />
-          </Field>
-          <Field label={t("account.avatar")} hint={t("account.avatarHint")}>
-            <div className="flex items-center gap-3">
-              <Avatar src={avatar || undefined} name={nickname || username} className="h-16 w-16 text-xl" />
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="secondary" onClick={() => fileRef.current?.click()}>
-                  {t("account.avatarPick")}
-                </Button>
-                {avatar && (
-                  <Button type="button" variant="ghost" onClick={() => setAvatar("")}>
-                    {t("account.avatarRemove")}
-                  </Button>
-                )}
+      {/* Identity summary */}
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Avatar
+              src={profile?.avatar || undefined}
+              name={displayName}
+              className="h-14 w-14 text-lg"
+            />
+            <div>
+              <div className="text-base font-semibold text-[var(--ink)]">{displayName}</div>
+              <div className="mt-0.5 text-sm text-[var(--ink-secondary)]">
+                {t("account.signedIn")}{" "}
+                <span className="font-mono text-[13px] text-[var(--ink)]">
+                  @{username || "…"}
+                </span>
               </div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  pickAvatar(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
             </div>
-          </Field>
-          <ErrorText>{pError}</ErrorText>
-          {pOk && <p className="text-sm text-emerald-600 dark:text-emerald-400">{pOk}</p>}
-          <Button type="submit" disabled={pBusy}>{pBusy ? "…" : t("account.profileSave")}</Button>
-        </form>
-      </Card>
+          </div>
+          <Badge kind="ok" dot>
+            {t("account.sessionActive")}
+          </Badge>
+        </div>
+      </Panel>
 
-      <Card title={t("account.usernameTitle")}>
-        <form onSubmit={changeUsername} className="max-w-sm space-y-3">
-          <Field label={t("account.newUsername")} hint={t("account.usernameHint")}>
-            <Input value={newUsername} onChange={(e) => setNewUsername(e.target.value)} maxLength={64} autoComplete="username" required />
-          </Field>
-          <Field label={t("account.current")}>
-            <Input type="password" value={unCurrent} onChange={(e) => setUnCurrent(e.target.value)} autoComplete="current-password" required />
-          </Field>
-          <ErrorText>{unError}</ErrorText>
-          {unOk && <p className="text-sm text-emerald-600 dark:text-emerald-400">{unOk}</p>}
-          <Button type="submit" disabled={unBusy}>{unBusy ? "…" : t("account.usernameUpdate")}</Button>
-        </form>
-      </Card>
+      {/* Profile section */}
+      <section className="grid gap-5 border-t border-[var(--border)] pt-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[var(--ink)]">{t("account.profileTitle")}</h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+            {t("account.profileDesc")}
+          </p>
+        </div>
+        <Panel>
+          <form onSubmit={saveProfile} className="max-w-md space-y-4">
+            <Field label={t("account.avatar")} hint={t("account.avatarHint")}>
+              <div className="flex items-center gap-4">
+                <Avatar
+                  src={avatar || undefined}
+                  name={nickname || username}
+                  className="h-16 w-16 text-xl"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    <IconUpload className="h-3.5 w-3.5" />
+                    <span>{t("account.avatarPick")}</span>
+                  </Button>
+                  {avatar && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setAvatar("")}
+                    >
+                      {t("account.avatarRemove")}
+                    </Button>
+                  )}
+                </div>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    pickAvatar(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+            </Field>
+            <Field label={t("account.nickname")} hint={t("account.nicknameHint")}>
+              <Input
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                maxLength={64}
+              />
+            </Field>
+            <ErrorText>{pError}</ErrorText>
+            {pOk && <Alert kind="ok">{pOk}</Alert>}
+            <Button type="submit" disabled={pBusy}>
+              {pBusy ? "…" : t("account.profileSave")}
+            </Button>
+          </form>
+        </Panel>
+      </section>
 
-      <Card title={t("account.changeTitle")}>
-        <form onSubmit={changePw} className="max-w-sm space-y-3">
-          <Field label={t("account.current")}>
-            <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
-          </Field>
-          <Field label={t("account.new")} hint={t("account.newHint")}>
-            <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
-          </Field>
-          <Field label={t("account.confirm")}>
-            <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
-          </Field>
-          <ErrorText>{error}</ErrorText>
-          {ok && <p className="text-sm text-emerald-600 dark:text-emerald-400">{ok}</p>}
-          <Button type="submit" disabled={busy}>{busy ? "…" : t("account.update")}</Button>
-        </form>
-      </Card>
+      {/* Username section */}
+      <section className="grid gap-5 border-t border-[var(--border)] pt-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[var(--ink)]">{t("account.usernameTitle")}</h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+            {t("account.usernameDesc")}
+          </p>
+        </div>
+        <Panel>
+          <form onSubmit={changeUsername} className="max-w-md space-y-4">
+            <Field label={t("account.newUsername")} hint={t("account.usernameHint")}>
+              <Input
+                value={newUsername}
+                onChange={(e) => setNewUsername(e.target.value)}
+                maxLength={64}
+                autoComplete="username"
+                required
+              />
+            </Field>
+            <Field label={t("account.current")}>
+              <Input
+                type="password"
+                value={unCurrent}
+                onChange={(e) => setUnCurrent(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </Field>
+            <ErrorText>{unError}</ErrorText>
+            {unOk && <Alert kind="ok">{unOk}</Alert>}
+            <Button type="submit" disabled={unBusy}>
+              {unBusy ? "…" : t("account.usernameUpdate")}
+            </Button>
+          </form>
+        </Panel>
+      </section>
+
+      {/* Password section */}
+      <section className="grid gap-5 border-t border-[var(--border)] pt-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[var(--ink)]">{t("account.changeTitle")}</h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+            {t("account.passwordDesc")}
+          </p>
+        </div>
+        <Panel>
+          <form onSubmit={changePw} className="max-w-md space-y-4">
+            <Field label={t("account.current")}>
+              <Input
+                type="password"
+                value={current}
+                onChange={(e) => setCurrent(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </Field>
+            <Field label={t("account.new")} hint={t("account.newHint")}>
+              <Input
+                type="password"
+                value={next}
+                onChange={(e) => setNext(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </Field>
+            <Field label={t("account.confirm")}>
+              <Input
+                type="password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                autoComplete="new-password"
+                required
+              />
+            </Field>
+            <ErrorText>{error}</ErrorText>
+            {ok && <Alert kind="ok">{ok}</Alert>}
+            <Button type="submit" disabled={busy}>
+              {busy ? "…" : t("account.update")}
+            </Button>
+          </form>
+        </Panel>
+      </section>
     </div>
   );
 }
