@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Profile } from "./api";
 import { useI18n } from "./i18n";
 import { IconLogOut, IconUpload } from "./Icons";
+import { ThemeSettings } from "./ThemePicker";
 import {
   Alert,
   Avatar,
@@ -286,6 +287,19 @@ export function Account({
               {pBusy ? "…" : t("account.profileSave")}
             </Button>
           </form>
+        </Panel>
+      </section>
+
+      {/* Appearance section */}
+      <section className="grid gap-5 border-t border-[var(--border)] pt-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[var(--ink)]">{t("account.appearanceTitle")}</h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+            {t("account.appearanceDesc")}
+          </p>
+        </div>
+        <Panel>
+          <ThemeSettings />
         </Panel>
       </section>
 
