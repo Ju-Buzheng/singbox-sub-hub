@@ -30,7 +30,7 @@ Single Rust binary with the web UI embedded. SQLite storage. No external service
   detail preview & full config preview, Tailscale/routing settings, tokens with copy-URL,
   **SFA one-click import link** and client-rendered **QR code**, account management
   (username & password change, nickname and avatar shown in the header). Bilingual **English / 中文** (switch in the
-  header, remembered per browser) and dark/light friendly.
+  header, remembered per browser) and configurable color themes with light, dark, and system appearance modes.
 
 ## Architecture
 

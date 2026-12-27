@@ -4,17 +4,34 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#F4F6F8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0C1116" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f6f8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>singbox-sub-hub</title>
     <script>
       try {
-        var saved = localStorage.getItem("sbh-theme");
-        var isDark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-        document.documentElement.classList.toggle("dark", isDark);
+        var presets = {
+          teal: ["#f4f6f8", "#0c1116"],
+          nordic: ["#f1f5fb", "#0d131f"],
+          stone: ["#f5f2ec", "#141210"],
+          forest: ["#f1f5f2", "#0d1410"],
+          violet: ["#f4f3f9", "#110f1a"],
+          graphite: ["#f4f4f5", "#0c0c0e"]
+        };
+        var preset = localStorage.getItem("sbh-theme-preset");
+        if (!preset || !presets[preset]) preset = "teal";
+        var mode = localStorage.getItem("sbh-theme-mode");
+        if (mode !== "light" && mode !== "dark" && mode !== "system") {
+          var legacy = localStorage.getItem("sbh-theme");
+          mode = legacy === "light" || legacy === "dark" ? legacy : "system";
+        }
+        var isDark = mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var root = document.documentElement;
+        root.dataset.theme = preset;
+        root.classList.toggle("dark", isDark);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", presets[preset][isDark ? 1 : 0]);
       } catch (e) {}
     </script>
   </head>

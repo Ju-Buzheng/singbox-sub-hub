@@ -4,12 +4,13 @@ import { prefetch } from "./data";
 import { Account } from "./Account";
 import { BrandIcon } from "./BrandIcon";
 import { useI18n, type Key } from "./i18n";
-import { IconGlobe, IconKey, IconLayers, IconMoon, IconRoute, IconServer, IconSun, IconTailscale } from "./Icons";
+import { IconGlobe, IconKey, IconLayers, IconRoute, IconServer, IconTailscale } from "./Icons";
 import { Login } from "./Login";
 import { Nodes } from "./Nodes";
 import { RoutingPage } from "./RoutingPage";
 import { Subscriptions } from "./Subscriptions";
 import { TailscalePage } from "./TailscalePage";
+import { ThemePopover } from "./ThemePicker";
 import { Tokens } from "./Tokens";
 import { Avatar } from "./ui";
 
@@ -23,24 +24,10 @@ const NAV_TABS: { id: Exclude<Tab, "account">; label: Key; icon: ReactNode }[] =
   { id: "tokens", label: "tab.tokens", icon: <IconKey className="h-4 w-4 shrink-0" /> },
 ];
 
-function useTheme() {
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem("sbh-theme");
-    if (saved) return saved === "dark";
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  });
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    localStorage.setItem("sbh-theme", dark ? "dark" : "light");
-  }, [dark]);
-  return { dark, toggle: () => setDark((d) => !d) };
-}
-
 export default function App() {
   const [state, setState] = useState<"loading" | "setup" | "login" | "ready">("loading");
   const [tab, setTab] = useState<Tab>("subscriptions");
   const [profile, setProfile] = useState<Profile | null>(null);
-  const { dark, toggle } = useTheme();
   const { t, lang, setLang } = useI18n();
 
   const check = useCallback(async () => {
@@ -83,14 +70,7 @@ export default function App() {
         <IconGlobe className="h-3.5 w-3.5" />
         <span>{lang === "en" ? "中文" : "EN"}</span>
       </button>
-      <button
-        type="button"
-        onClick={toggle}
-        aria-label={t("theme.toggleAria")}
-        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-      >
-        {dark ? <IconSun className="h-4 w-4" /> : <IconMoon className="h-4 w-4" />}
-      </button>
+      <ThemePopover variant="compact" placement="down-end" />
     </div>
   );
 
@@ -106,7 +86,7 @@ export default function App() {
   if (state === "setup" || state === "login") {
     return (
       <div className="relative min-h-screen">
-        <div className="fixed right-4 top-4 z-10 rounded-xl border border-[var(--border)] bg-[var(--surface)]/90 px-1.5 py-1 backdrop-blur">
+        <div className="fixed right-4 top-4 z-30 rounded-xl border border-[var(--border)] bg-[var(--surface)]/90 px-1.5 py-1 backdrop-blur">
           {compactUtilities}
         </div>
         <Login setup={state === "setup"} onAuthed={() => setState("ready")} />
@@ -117,7 +97,7 @@ export default function App() {
   return (
     <div className="flex min-h-screen flex-col bg-[var(--canvas)] lg:flex-row">
       {/* Desktop persistent left rail */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-[var(--border)] lg:bg-[var(--surface)]">
+      <aside className="hidden lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-[var(--border)] lg:bg-[var(--surface)]">
         <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-4">
           <BrandIcon className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
@@ -194,15 +174,7 @@ export default function App() {
               <IconGlobe className="h-3.5 w-3.5" />
               <span>{lang === "en" ? "中文" : "EN"}</span>
             </button>
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label={t("theme.toggleAria")}
-              className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)]/60 px-2 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
-            >
-              {dark ? <IconSun className="h-3.5 w-3.5" /> : <IconMoon className="h-3.5 w-3.5" />}
-              <span>{dark ? t("theme.light") : t("theme.dark")}</span>
-            </button>
+            <ThemePopover variant="sidebar" placement="up-start" />
           </div>
         </div>
       </aside>
