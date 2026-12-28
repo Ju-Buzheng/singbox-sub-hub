@@ -118,6 +118,9 @@ pub fn generate(nodes: &[Value], settings: &Settings, base_url: Option<&str>) ->
     if routing.block_ads {
         dns_rules.push(json!({"rule_set": ["geosite-category-ads-all"], "action": "reject"}));
     }
+    for cr in &routing.custom_rules {
+        dns_rules.extend(custom_dns_rules(cr, routing.fakeip));
+    }
     if cn {
         dns_rules.push(json!({"rule_set": ["geosite-cn"], "server": "dns-local"}));
     }
@@ -251,7 +254,12 @@ fn strip_port(host: &str) -> String {
 }
 
 fn custom_rule(cr: &CustomRule) -> Option<Value> {
-    let values: Vec<&String> = cr.values.iter().filter(|v| !v.trim().is_empty()).collect();
+    let values: Vec<&str> = cr
+        .values
+        .iter()
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .collect();
     if values.is_empty() {
         return None;
     }
@@ -269,6 +277,33 @@ fn custom_rule(cr: &CustomRule) -> Option<Value> {
         RuleAction::Reject => r.insert("action".into(), json!("reject")),
     };
     Some(Value::Object(r))
+}
+
+fn custom_dns_rules(cr: &CustomRule, fakeip: bool) -> Vec<Value> {
+    let key = match cr.kind {
+        RuleKind::DomainSuffix => "domain_suffix",
+        RuleKind::DomainKeyword => "domain_keyword",
+        RuleKind::Domain => "domain",
+        RuleKind::IpCidr => return Vec::new(),
+    };
+    let values: Vec<&str> = cr
+        .values
+        .iter()
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .collect();
+    if values.is_empty() {
+        return Vec::new();
+    }
+    match cr.action {
+        RuleAction::Direct => vec![json!({key: values, "server": "dns-local"})],
+        RuleAction::Reject => vec![json!({key: values, "action": "reject"})],
+        RuleAction::Proxy if fakeip => vec![
+            json!({key: values, "query_type": ["A", "AAAA"], "server": "dns-fake"}),
+            json!({key: values, "server": "dns-proxy"}),
+        ],
+        RuleAction::Proxy => vec![json!({key: values, "server": "dns-proxy"})],
+    }
 }
 
 /// Redact credentials of a single outbound node.
@@ -500,11 +535,109 @@ mod tests {
             .unwrap()
             .iter()
             .any(|s| s["type"] == "fakeip"));
-        assert!(c["dns"]["rules"]
-            .as_array()
-            .unwrap()
+        let dns_rules = c["dns"]["rules"].as_array().unwrap();
+        let corp_pos = dns_rules
             .iter()
-            .any(|r| r["query_type"] == json!(["A", "AAAA"]) && r["server"] == "dns-fake"));
+            .position(|r| {
+                r["domain_suffix"] == json!(["corp.example.com"]) && r["server"] == "dns-local"
+            })
+            .expect("custom direct domain should sync to dns-local");
+        let fake_pos = dns_rules
+            .iter()
+            .position(|r| r["query_type"] == json!(["A", "AAAA"]) && r["server"] == "dns-fake")
+            .expect("fakeip catch-all rule should exist");
+        assert!(corp_pos < fake_pos);
+        assert!(!dns_rules.iter().any(|r| r.get("ip_cidr").is_some()));
+    }
+
+    #[test]
+    fn custom_domain_rules_sync_to_dns_and_preserve_precedence() {
+        let mut settings = Settings {
+            tailscale: TailscaleSettings {
+                enabled: true,
+                magicdns_suffix: "ts.example.com".into(),
+                ..Default::default()
+            },
+            routing: RoutingSettings {
+                mode: RoutingMode::CnDirect,
+                block_ads: false,
+                block_quic: false,
+                fakeip: false,
+                custom_rules: vec![
+                    CustomRule {
+                        kind: RuleKind::DomainSuffix,
+                        values: vec![
+                            " corp.example.com ".into(),
+                            "example.com".into(),
+                            " ".into(),
+                        ],
+                        action: RuleAction::Direct,
+                    },
+                    CustomRule {
+                        kind: RuleKind::Domain,
+                        values: vec!["ads.example.org".into()],
+                        action: RuleAction::Reject,
+                    },
+                    CustomRule {
+                        kind: RuleKind::DomainKeyword,
+                        values: vec!["forceproxy".into()],
+                        action: RuleAction::Proxy,
+                    },
+                    CustomRule {
+                        kind: RuleKind::IpCidr,
+                        values: vec!["10.88.0.0/16".into()],
+                        action: RuleAction::Direct,
+                    },
+                ],
+            },
+            ..Default::default()
+        };
+
+        let c = generate(&nodes(), &settings, Some("https://hub.example.com"));
+        let dns_rules = c["dns"]["rules"].as_array().unwrap();
+        assert_eq!(
+            dns_rules,
+            &vec![
+                json!({"domain_suffix": ["hub.example.com"], "server": "dns-local"}),
+                json!({"domain_suffix": ["ts.example.com"], "server": "dns-tailscale"}),
+                json!({"domain_suffix": ["corp.example.com", "example.com"], "server": "dns-local"}),
+                json!({"domain": ["ads.example.org"], "action": "reject"}),
+                json!({"domain_keyword": ["forceproxy"], "server": "dns-proxy"}),
+                json!({"rule_set": ["geosite-cn"], "server": "dns-local"}),
+            ]
+        );
+        let route_rules = c["route"]["rules"].as_array().unwrap();
+        let ts_route_pos = route_rules
+            .iter()
+            .position(|r| {
+                r["domain_suffix"] == json!(["ts.example.com"]) && r["outbound"] == "tailscale-ep"
+            })
+            .expect("tailscale suffix route should exist");
+        let custom_route_pos = route_rules
+            .iter()
+            .position(|r| {
+                r["domain_suffix"] == json!(["corp.example.com", "example.com"])
+                    && r["outbound"] == "direct"
+            })
+            .expect("custom direct suffix route should exist");
+        assert!(ts_route_pos < custom_route_pos);
+
+        settings.routing.fakeip = true;
+        let c = generate(&nodes(), &settings, Some("https://hub.example.com"));
+        let dns_rules = c["dns"]["rules"].as_array().unwrap();
+        assert_eq!(
+            dns_rules,
+            &vec![
+                json!({"domain_suffix": ["hub.example.com"], "server": "dns-local"}),
+                json!({"domain_suffix": ["ts.example.com"], "server": "dns-tailscale"}),
+                json!({"domain_suffix": ["corp.example.com", "example.com"], "server": "dns-local"}),
+                json!({"domain": ["ads.example.org"], "action": "reject"}),
+                json!({"domain_keyword": ["forceproxy"], "query_type": ["A", "AAAA"], "server": "dns-fake"}),
+                json!({"domain_keyword": ["forceproxy"], "server": "dns-proxy"}),
+                json!({"rule_set": ["geosite-cn"], "server": "dns-local"}),
+                json!({"query_type": ["A", "AAAA"], "server": "dns-fake"}),
+            ]
+        );
     }
 
     #[test]

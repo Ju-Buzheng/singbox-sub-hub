@@ -172,7 +172,8 @@ Exit-node usage: set `exit_node` (name or IP) and optionally `exit_node_allow_la
 - **Global** — everything through the selector except LAN and tailnet.
 - Options: ad blocking (geosite ads rule-set, `action: "reject"`), QUIC blocking (UDP/443),
   fake-ip DNS for proxied A/AAAA queries, and custom `domain_suffix` / `domain_keyword` /
-  `domain` / `ip_cidr` rules with proxy/direct/reject actions.
+  `domain` / `ip_cidr` rules with proxy/direct/reject actions. Domain custom rules also apply to
+  DNS so direct domains use local UDP DNS and bypass fake-ip.
 - DNS: local UDP resolver + DoH via the proxy (`domain_resolver` wired per 1.12 rules),
   MagicDNS routing when Tailscale is on, optional fake-ip. CN direct answers A records only
   (`ipv4_only`): handing out AAAA makes apps dial IPv6 through the TUN, which the direct
