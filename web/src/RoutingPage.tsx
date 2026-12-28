@@ -1,27 +1,93 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { CustomRule, RuleAction, RuleKind, RoutingSettings, Settings } from "./api";
-import { useI18n } from "./i18n";
-import { IconPlus, IconTrash } from "./Icons";
+import { useI18n, type Key } from "./i18n";
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconEdit,
+  IconPlus,
+  IconRoute,
+  IconTrash,
+} from "./Icons";
 import { SettingsForm, SettingsLoading, useSettings } from "./settings";
-import { Button, Field, Input, Panel, Select, Toggle } from "./ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorText,
+  Field,
+  Input,
+  Modal,
+  Panel,
+  Select,
+  Textarea,
+  Toggle,
+} from "./ui";
 
 const RULE_ACTIONS: {
   value: RuleAction;
-  label: "settings.rule.proxy" | "settings.rule.direct" | "settings.rule.reject";
+  label: Key;
+  desc: Key;
+  badgeKind: "ok" | "accent" | "error";
 }[] = [
-  { value: "proxy", label: "settings.rule.proxy" },
-  { value: "direct", label: "settings.rule.direct" },
-  { value: "reject", label: "settings.rule.reject" },
+  {
+    value: "direct",
+    label: "settings.rule.direct",
+    desc: "settings.ruleActionDirectDesc",
+    badgeKind: "ok",
+  },
+  {
+    value: "proxy",
+    label: "settings.rule.proxy",
+    desc: "settings.ruleActionProxyDesc",
+    badgeKind: "accent",
+  },
+  {
+    value: "reject",
+    label: "settings.rule.reject",
+    desc: "settings.ruleActionRejectDesc",
+    badgeKind: "error",
+  },
 ];
 
-const ACTION_SELECT_CLASS: Record<RuleAction, string> = {
-  proxy: "border-[var(--accent)]/40 text-[var(--accent-ink)]",
-  direct: "border-[var(--ok-border)] text-[var(--ok)]",
-  reject: "border-[var(--danger-border)] text-[var(--danger)]",
+const ACTION_META: Record<RuleAction, { label: Key; badgeKind: "ok" | "accent" | "error" }> = {
+  direct: { label: "settings.rule.direct", badgeKind: "ok" },
+  proxy: { label: "settings.rule.proxy", badgeKind: "accent" },
+  reject: { label: "settings.rule.reject", badgeKind: "error" },
+};
+
+const RULE_KINDS: { value: RuleKind; label: Key }[] = [
+  { value: "domain_suffix", label: "settings.kind.domain_suffix" },
+  { value: "domain_keyword", label: "settings.kind.domain_keyword" },
+  { value: "domain", label: "settings.kind.domain" },
+  { value: "ip_cidr", label: "settings.kind.ip_cidr" },
+];
+
+const KIND_LABEL: Record<RuleKind, Key> = {
+  domain_suffix: "settings.kind.domain_suffix",
+  domain_keyword: "settings.kind.domain_keyword",
+  domain: "settings.kind.domain",
+  ip_cidr: "settings.kind.ip_cidr",
 };
 
 /** This tab owns the routing slice plus the global node filters. */
 type RoutingDraft = Pick<Settings, "routing" | "include_regex" | "exclude_regex">;
+
+interface RuleEditorState {
+  /** null = adding a new rule, number = editing existing rule index. */
+  index: number | null;
+  kind: RuleKind;
+  action: RuleAction;
+  rawValues: string;
+}
+
+interface PipelineStage {
+  key: string;
+  title: string;
+  detail: ReactNode;
+  badgeLabel: string;
+  badgeKind: "ok" | "accent" | "error" | "tailscale" | "muted";
+}
 
 function toDraft(settings: Settings): RoutingDraft {
   return {
@@ -31,20 +97,100 @@ function toDraft(settings: Settings): RoutingDraft {
   };
 }
 
+function parseValues(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,，;\n]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function isValidIpv4(ip: string): boolean {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  return parts.every((p) => /^\d+$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
+}
+
+function isValidIpv6(ip: string): boolean {
+  if (!/^[0-9a-fA-F:]+$/.test(ip)) return false;
+  const halves = ip.split("::");
+  if (halves.length > 2) return false;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const groups = [...left, ...right];
+  if (groups.some((g) => g.length < 1 || g.length > 4)) return false;
+  if (halves.length === 1) return left.length === 8;
+  return left.length + right.length < 8;
+}
+
+function isValidCidr(raw: string): boolean {
+  const parts = raw.split("/");
+  if (parts.length !== 2) return false;
+  const [ip, prefixRaw] = parts;
+  if (!/^\d+$/.test(prefixRaw)) return false;
+  const prefix = Number(prefixRaw);
+  if (isValidIpv4(ip)) return prefix >= 0 && prefix <= 32;
+  if (isValidIpv6(ip)) return prefix >= 0 && prefix <= 128;
+  return false;
+}
+
+function ruleKey(r: CustomRule): string {
+  const normalized = r.values.map((v) => v.trim()).filter(Boolean);
+  return JSON.stringify({ kind: r.kind, action: r.action, values: normalized });
+}
+
+function dnsHintKey(rule: CustomRule, fakeip: boolean): Key {
+  if (rule.kind === "ip_cidr") return "settings.ruleIpOnly";
+  if (rule.action === "direct") return "settings.ruleDnsLocal";
+  if (rule.action === "reject") return "settings.ruleDnsReject";
+  return fakeip ? "settings.ruleDnsFakeip" : "settings.ruleDnsProxy";
+}
+
 export function RoutingPage() {
   const { t } = useI18n();
   const { data, loadError, busy, error, saved, save } = useSettings();
   // Local draft: edits stay here until saved; the shared cache only holds server state.
   const [draft, setDraft] = useState<RoutingDraft | null>(null);
+  const prevServerRef = useRef<string | null>(null);
+  const [editor, setEditor] = useState<RuleEditorState | null>(null);
+  const [editorError, setEditorError] = useState("");
 
   useEffect(() => {
-    if (data && draft === null) setDraft(toDraft(data));
+    if (!data) return;
+    const nextServer = JSON.stringify(toDraft(data));
+    if (draft === null) {
+      prevServerRef.current = nextServer;
+      setDraft(toDraft(data));
+      return;
+    }
+    // Sync background revalidation updates only while the local draft matches the last server copy.
+    if (
+      prevServerRef.current !== null &&
+      prevServerRef.current !== nextServer &&
+      JSON.stringify(draft) === prevServerRef.current
+    ) {
+      setDraft(toDraft(data));
+    }
+    prevServerRef.current = nextServer;
   }, [data, draft]);
 
   const isDirty = useMemo(() => {
     if (!draft || !data) return false;
     return JSON.stringify(draft) !== JSON.stringify(toDraft(data));
   }, [draft, data]);
+
+  const savedRuleKeys = useMemo(() => {
+    return new Set((data?.routing.custom_rules ?? []).map(ruleKey));
+  }, [data]);
+
+  const parsedEditorValues = useMemo(
+    () => (editor ? parseValues(editor.rawValues) : []),
+    [editor],
+  );
 
   if (!draft) {
     return <SettingsLoading title={t("tab.routing")} error={loadError} />;
@@ -54,9 +200,62 @@ export function RoutingPage() {
   const setRt = (patch: Partial<RoutingSettings>) =>
     setDraft({ ...draft, routing: { ...rt, ...patch } });
 
-  function setRule(i: number, patch: Partial<CustomRule>) {
-    const rules = rt.custom_rules.map((r, j) => (j === i ? { ...r, ...patch } : r));
-    setRt({ custom_rules: rules });
+  function openAddRule() {
+    setEditorError("");
+    setEditor({ index: null, kind: "domain_suffix", action: "direct", rawValues: "" });
+  }
+
+  function openEditRule(index: number) {
+    const r = rt.custom_rules[index];
+    if (!r) return;
+    setEditorError("");
+    setEditor({
+      index,
+      kind: r.kind,
+      action: r.action,
+      rawValues: r.values.join("\n"),
+    });
+  }
+
+  function closeEditor() {
+    setEditor(null);
+    setEditorError("");
+  }
+
+  function applyEditor() {
+    if (!editor) return;
+    const values = parseValues(editor.rawValues);
+    if (values.length === 0) {
+      setEditorError(t("settings.ruleValuesEmpty"));
+      return;
+    }
+    if (editor.kind === "ip_cidr") {
+      const bad = values.find((v) => !isValidCidr(v));
+      if (bad) {
+        setEditorError(t("settings.ruleCidrInvalid", { value: bad }));
+        return;
+      }
+    }
+    const nextRule: CustomRule = { kind: editor.kind, values, action: editor.action };
+    const nextRules =
+      editor.index === null
+        ? [...rt.custom_rules, nextRule]
+        : rt.custom_rules.map((r, i) => (i === editor.index ? nextRule : r));
+    setRt({ custom_rules: nextRules });
+    closeEditor();
+  }
+
+  function moveRule(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= rt.custom_rules.length) return;
+    const next = [...rt.custom_rules];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    setRt({ custom_rules: next });
+  }
+
+  function removeRule(index: number) {
+    setRt({ custom_rules: rt.custom_rules.filter((_, i) => i !== index) });
   }
 
   async function submit(e: FormEvent) {
@@ -64,8 +263,131 @@ export function RoutingPage() {
     if (!data) return;
     // PUT replaces the whole document, so keep the Tailscale slice from the latest server copy.
     const savedSettings = await save({ ...data, ...draft });
-    if (savedSettings) setDraft(toDraft(savedSettings));
+    if (savedSettings) {
+      const nextDraft = toDraft(savedSettings);
+      prevServerRef.current = JSON.stringify(nextDraft);
+      setDraft(nextDraft);
+    }
   }
+
+  const allCustomValues = rt.custom_rules.flatMap((r) =>
+    r.values.map((v) => v.trim()).filter(Boolean),
+  );
+  const previewValues = allCustomValues.slice(0, 4);
+  const remainingValues = Math.max(0, allCustomValues.length - previewValues.length);
+
+  const pipelineStages: PipelineStage[] = [
+    {
+      key: "private",
+      title: t("settings.chainPrivate"),
+      detail: t("settings.chainPrivateDetail"),
+      badgeLabel: t("settings.rule.direct"),
+      badgeKind: "ok",
+    },
+    {
+      key: "hub",
+      title: t("settings.chainHub"),
+      detail: t("settings.chainHubDetail"),
+      badgeLabel: t("settings.rule.direct"),
+      badgeKind: "ok",
+    },
+  ];
+
+  if (data?.tailscale.enabled) {
+    const tsTargets = [
+      "100.64.0.0/10",
+      ...(data.tailscale.magicdns_suffix.trim()
+        ? [data.tailscale.magicdns_suffix.trim().replace(/^\./, "")]
+        : []),
+      ...data.tailscale.subnets.map((s) => s.trim()).filter(Boolean),
+    ];
+    pipelineStages.push({
+      key: "tailscale",
+      title: t("settings.chainTailscale"),
+      detail: (
+        <span className="flex flex-wrap items-center gap-1.5">
+          {tsTargets.map((item) => (
+            <span
+              key={item}
+              className="rounded border border-[var(--tailscale-border)] bg-[var(--tailscale-soft)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--tailscale-ink)]"
+            >
+              {item}
+            </span>
+          ))}
+        </span>
+      ),
+      badgeLabel: t("settings.chainTailscaleOut"),
+      badgeKind: "tailscale",
+    });
+  }
+
+  if (rt.block_quic) {
+    pipelineStages.push({
+      key: "quic",
+      title: t("settings.chainQuic"),
+      detail: t("settings.chainQuicDetail"),
+      badgeLabel: t("settings.rule.reject"),
+      badgeKind: "error",
+    });
+  }
+
+  if (rt.block_ads) {
+    pipelineStages.push({
+      key: "ads",
+      title: t("settings.chainAds"),
+      detail: t("settings.chainAdsDetail"),
+      badgeLabel: t("settings.rule.reject"),
+      badgeKind: "error",
+    });
+  }
+
+  pipelineStages.push({
+    key: "custom",
+    title: t("settings.chainCustom", { n: rt.custom_rules.length }),
+    detail:
+      rt.custom_rules.length === 0 ? (
+        t("settings.chainCustomEmpty")
+      ) : (
+        <span className="flex flex-wrap items-center gap-1.5">
+          {previewValues.map((item, idx) => (
+            <span
+              key={`${item}-${idx}`}
+              className="rounded border border-[var(--border)] bg-[var(--surface-code)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-secondary)]"
+            >
+              {item}
+            </span>
+          ))}
+          {remainingValues > 0 && (
+            <span className="text-[11px] tabular-nums text-[var(--ink-muted)]">
+              +{remainingValues}
+            </span>
+          )}
+        </span>
+      ),
+    badgeLabel:
+      rt.custom_rules.length === 0 ? t("nodes.disabled") : t("settings.chainCustomOut"),
+    badgeKind: rt.custom_rules.length === 0 ? "muted" : "accent",
+  });
+
+  if (rt.mode === "cn_direct") {
+    pipelineStages.push({
+      key: "cn",
+      title: t("settings.chainCn"),
+      detail: t("settings.chainCnDetail"),
+      badgeLabel: t("settings.rule.direct"),
+      badgeKind: "ok",
+    });
+  }
+
+  pipelineStages.push({
+    key: "fallback",
+    title: t("settings.chainFallback"),
+    detail: rt.fakeip
+      ? t("settings.chainFallbackFakeip")
+      : t("settings.chainFallbackDetail"),
+    badgeLabel: t("settings.rule.proxy"),
+    badgeKind: "accent",
+  });
 
   return (
     <SettingsForm
@@ -186,90 +508,155 @@ export function RoutingPage() {
 
         <Panel
           padding="none"
+          title={`${t("settings.customRules")} (${rt.custom_rules.length})`}
           actions={
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                setRt({
-                  custom_rules: [
-                    ...rt.custom_rules,
-                    { kind: "domain_suffix", values: [], action: "proxy" },
-                  ],
-                })
-              }
-            >
+            <Button size="sm" variant="secondary" onClick={openAddRule}>
               <IconPlus className="h-3.5 w-3.5" />
               <span>{t("settings.addRule")}</span>
             </Button>
           }
-          title={`${t("settings.customRules")} (${rt.custom_rules.length})`}
         >
           {rt.custom_rules.length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm text-[var(--ink-muted)]">
-              {t("settings.noRules")}
-            </p>
+            <EmptyState
+              icon={<IconRoute className="h-5 w-5" />}
+              title={t("settings.noRulesTitle")}
+              description={t("settings.noRules")}
+              action={
+                <Button size="sm" variant="secondary" onClick={openAddRule}>
+                  <IconPlus className="h-3.5 w-3.5" />
+                  <span>{t("settings.addRule")}</span>
+                </Button>
+              }
+            />
           ) : (
-            <div className="divide-y divide-[var(--border)]">
-              {rt.custom_rules.map((r, i) => (
-                <div key={i} className="flex flex-wrap items-center gap-2.5 px-5 py-3">
-                  <div className="w-40">
-                    <Select
-                      value={r.kind}
-                      onChange={(e) => setRule(i, { kind: e.target.value as RuleKind })}
-                    >
-                      <option value="domain_suffix">domain_suffix</option>
-                      <option value="domain_keyword">domain_keyword</option>
-                      <option value="domain">domain (exact)</option>
-                      <option value="ip_cidr">ip_cidr</option>
-                    </Select>
-                  </div>
-                  <div className="min-w-48 flex-1">
-                    <Input
-                      mono
-                      value={r.values.join(", ")}
-                      onChange={(e) =>
-                        setRule(i, {
-                          values: e.target.value
-                            .split(",")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      placeholder="example.com, corp.internal"
-                    />
-                  </div>
-                  <div className="w-28">
-                    <Select
-                      value={r.action}
-                      onChange={(e) => setRule(i, { action: e.target.value as RuleAction })}
-                      className={`font-medium ${ACTION_SELECT_CLASS[r.action]}`}
-                    >
-                      {RULE_ACTIONS.map((a) => (
-                        <option key={a.value} value={a.value}>
-                          {t(a.label)}
-                        </option>
+            <ul className="divide-y divide-[var(--border)]">
+              {rt.custom_rules.map((r, i) => {
+                const actionMeta = ACTION_META[r.action];
+                const unsaved = !savedRuleKeys.has(ruleKey(r));
+                return (
+                  <li key={i} className="space-y-3 px-5 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-[var(--surface-subtle)] px-1.5 font-mono text-[11px] font-semibold tabular-nums text-[var(--ink-secondary)]">
+                          {i + 1}
+                        </span>
+                        <Badge kind={actionMeta.badgeKind} dot>
+                          {t(actionMeta.label)}
+                        </Badge>
+                        <Badge kind="muted">{t(KIND_LABEL[r.kind])}</Badge>
+                        <span className="text-xs text-[var(--ink-muted)]">
+                          {t(dnsHintKey(r, rt.fakeip))}
+                        </span>
+                        {unsaved && <Badge kind="warn">{t("settings.ruleUnsaved")}</Badge>}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {rt.custom_rules.length > 1 && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={i === 0}
+                              aria-label={t("settings.moveRuleUp")}
+                              onClick={() => moveRule(i, -1)}
+                              className="px-2"
+                            >
+                              <IconArrowUp className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={i === rt.custom_rules.length - 1}
+                              aria-label={t("settings.moveRuleDown")}
+                              onClick={() => moveRule(i, 1)}
+                              className="px-2"
+                            >
+                              <IconArrowDown className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => openEditRule(i)}>
+                          <IconEdit className="h-3.5 w-3.5" />
+                          <span>{t("settings.editRule")}</span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger-ghost"
+                          aria-label={t("settings.removeRule")}
+                          onClick={() => removeRule(i)}
+                          className="px-2"
+                        >
+                          <IconTrash className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 pl-7">
+                      {r.values.map((v, vi) => (
+                        <span
+                          key={`${v}-${vi}`}
+                          className="rounded-md border border-[var(--border)] bg-[var(--surface-code)] px-2 py-0.5 font-mono text-xs text-[var(--ink)]"
+                        >
+                          {v}
+                        </span>
                       ))}
-                    </Select>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="danger-ghost"
-                    aria-label={t("settings.removeRule")}
-                    onClick={() =>
-                      setRt({ custom_rules: rt.custom_rules.filter((_, j) => j !== i) })
-                    }
-                  >
-                    <IconTrash className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-            </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Panel>
       </section>
 
-      {/* Section 3: Global node filters */}
+      {/* Section 3: Effective rule order */}
+      <section className="grid gap-5 border-t border-[var(--border)] pt-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[var(--ink)]">{t("settings.chainTitle")}</h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+            {t("settings.chainDesc")}
+          </p>
+        </div>
+
+        <Panel
+          padding="none"
+          title={t("settings.chainPanelTitle", { n: pipelineStages.length })}
+        >
+          <ol className="divide-y divide-[var(--border)]">
+            {pipelineStages.map((stage, idx) => (
+              <li
+                key={stage.key}
+                className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5 sm:flex-nowrap sm:items-center"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <span className="mt-0.5 inline-flex h-5 w-6 shrink-0 items-center justify-center rounded bg-[var(--surface-subtle)] font-mono text-[11px] font-semibold tabular-nums text-[var(--ink-secondary)]">
+                    {String(idx + 1).padStart(2, "0")}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={`text-sm font-medium ${
+                        stage.badgeKind === "muted" ? "text-[var(--ink-secondary)]" : "text-[var(--ink)]"
+                      }`}
+                    >
+                      {stage.title}
+                    </div>
+                    <div className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                      {stage.detail}
+                    </div>
+                  </div>
+                </div>
+                <div className="pl-9 sm:pl-0">
+                  <Badge kind={stage.badgeKind} dot={stage.badgeKind !== "muted"}>
+                    {stage.badgeLabel}
+                  </Badge>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      </section>
+
+      {/* Section 4: Global node filters */}
       <section className="grid gap-5 border-t border-[var(--border)] pt-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
         <div>
           <h2 className="text-[15px] font-semibold text-[var(--ink)]">{t("settings.filtersTitle")}</h2>
@@ -299,6 +686,123 @@ export function RoutingPage() {
           </div>
         </Panel>
       </section>
+
+      {/* Add / edit rule modal */}
+      <Modal
+        open={editor !== null}
+        onClose={closeEditor}
+        title={editor?.index === null ? t("settings.ruleAddTitle") : t("settings.ruleEditTitle")}
+        description={t("settings.ruleModalDesc")}
+        maxWidth="lg"
+      >
+        {editor && (
+          <div className="space-y-5">
+            <div>
+              <span className="mb-2 block text-[13px] font-medium text-[var(--ink)]">
+                {t("settings.ruleAction")}
+              </span>
+              <div
+                className="grid gap-2.5 sm:grid-cols-3"
+                role="radiogroup"
+                aria-label={t("settings.ruleAction")}
+              >
+                {RULE_ACTIONS.map((opt) => {
+                  const selected = editor.action === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setEditor({ ...editor, action: opt.value })}
+                      className={`flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors ${
+                        selected
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)]/50"
+                          : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <Badge kind={opt.badgeKind} dot>
+                        {t(opt.label)}
+                      </Badge>
+                      <span className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+                        {t(opt.desc)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <Field label={t("settings.ruleKind")}>
+              <Select
+                value={editor.kind}
+                onChange={(e) => {
+                  setEditorError("");
+                  setEditor({ ...editor, kind: e.target.value as RuleKind });
+                }}
+              >
+                {RULE_KINDS.map((k) => (
+                  <option key={k.value} value={k.value}>
+                    {`${t(k.label)} (${k.value})`}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+
+            <Field
+              label={t("settings.ruleValues")}
+              hint={
+                editor.kind === "ip_cidr"
+                  ? t("settings.ruleValuesHintCidr")
+                  : t("settings.ruleValuesHintDomain")
+              }
+            >
+              <Textarea
+                mono
+                rows={4}
+                autoFocus
+                value={editor.rawValues}
+                onChange={(e) => {
+                  setEditorError("");
+                  setEditor({ ...editor, rawValues: e.target.value });
+                }}
+                placeholder={
+                  editor.kind === "ip_cidr"
+                    ? "10.20.0.0/16\n192.168.50.0/24"
+                    : "example.com\ninternal.corp"
+                }
+              />
+            </Field>
+
+            {parsedEditorValues.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-[var(--ink-secondary)]">
+                  {t("settings.ruleValuesPreview", { n: parsedEditorValues.length })}
+                </span>
+                <div className="flex flex-wrap gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)]/40 p-2.5">
+                  {parsedEditorValues.map((v) => (
+                    <span
+                      key={v}
+                      className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-xs text-[var(--ink)]"
+                    >
+                      {v}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <ErrorText>{editorError}</ErrorText>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+              <Button variant="secondary" onClick={closeEditor}>
+                {t("subs.cancel")}
+              </Button>
+              <Button onClick={applyEditor}>{t("settings.ruleApply")}</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </SettingsForm>
   );
 }

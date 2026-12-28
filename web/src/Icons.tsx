@@ -357,3 +357,21 @@ export function IconPalette({ className, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function IconArrowUp({ className, ...props }: IconProps) {
+  return (
+    <svg {...base(className)} {...props}>
+      <path d="M12 19V5" />
+      <path d="m5 12 7-7 7 7" />
+    </svg>
+  );
+}
+
+export function IconArrowDown({ className, ...props }: IconProps) {
+  return (
+    <svg {...base(className)} {...props}>
+      <path d="M12 5v14" />
+      <path d="m19 12-7 7-7-7" />
+    </svg>
+  );
+}
