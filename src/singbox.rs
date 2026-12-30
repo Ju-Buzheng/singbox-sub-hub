@@ -1,7 +1,8 @@
 //! sing-box 1.12+ configuration generation (SFA / desktop compatible).
 //! Uses modern conventions: `endpoints`, `rule_set`, `action: sniff/hijack-dns/reject`,
 //! typed DNS servers, `default_domain_resolver`. No deprecated geosite/geoip inline
-//! fields, no `block`/`dns-out` outbounds.
+//! fields, no `block`/`dns-out` outbounds. Remote rule-sets download through
+//! `http_client` (sing-box 1.14+); pre-1.14 cores get `download_detour` instead.
 
 use serde_json::{json, Map, Value};
 
@@ -19,7 +20,24 @@ const RULE_SET_IP_BASE: &str = "https://raw.githubusercontent.com/SagerNet/sing-
 /// `base_url` is the public origin the client used to pull this subscription;
 /// rule-sets are then served by the hub itself and traffic to it stays direct,
 /// so startup and profile refresh never depend on the proxy outbounds.
+///
+/// Remote rule-sets use the sing-box 1.14+ `http_client` option; see
+/// [`generate_with`] for the pre-1.14 `download_detour` fallback.
 pub fn generate(nodes: &[Value], settings: &Settings, base_url: Option<&str>) -> Value {
+    generate_with(nodes, settings, base_url, false)
+}
+
+/// Like [`generate`], but `legacy_rule_set_download` emits the pre-1.14
+/// `download_detour` rule-set option instead of `http_client`.
+/// `download_detour` is deprecated in sing-box 1.14.0 and removed in 1.16.0,
+/// while `http_client` is rejected by 1.12/1.13 cores, so the subscription
+/// plane picks the style from the client's advertised core version.
+pub fn generate_with(
+    nodes: &[Value],
+    settings: &Settings,
+    base_url: Option<&str>,
+    legacy_rule_set_download: bool,
+) -> Value {
     let ts = &settings.tailscale;
     let routing = &settings.routing;
     let cn = routing.mode == RoutingMode::CnDirect;
@@ -188,10 +206,16 @@ pub fn generate(nodes: &[Value], settings: &Settings, base_url: Option<&str>) ->
             Some(b) => format!("{b}/ruleset/{tag}.srs"),
             None => upstream,
         };
-        rule_sets.push(json!({
-            "type": "remote", "tag": tag, "format": "binary",
-            "url": url, "download_detour": "direct",
-        }));
+        let mut set = json!({
+            "type": "remote", "tag": tag, "format": "binary", "url": url,
+        });
+        // Direct download so clients can start before any proxy outbound works.
+        if legacy_rule_set_download {
+            set["download_detour"] = json!("direct");
+        } else {
+            set["http_client"] = json!({"detour": "direct"});
+        }
+        rule_sets.push(set);
     };
     if cn {
         add_set("geosite-cn", format!("{RULE_SET_BASE}/geosite-cn.srs"));
@@ -653,7 +677,7 @@ mod tests {
                 "https://hub.example.com/ruleset/{}.srs",
                 r["tag"].as_str().unwrap()
             ))));
-        assert!(sets.iter().all(|r| r["download_detour"] == "direct"));
+        assert!(sets.iter().all(|r| r["http_client"]["detour"] == "direct"));
         let rules = c["route"]["rules"].as_array().unwrap();
         assert!(
             rules
@@ -686,6 +710,24 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("https://raw.githubusercontent.com"));
+    }
+
+    #[test]
+    fn rule_set_download_style_follows_core_version() {
+        let modern = generate(&nodes(), &Settings::default(), None);
+        let sets = modern["route"]["rule_set"].as_array().unwrap();
+        assert!(!sets.is_empty());
+        for r in sets {
+            assert_eq!(r["http_client"], json!({"detour": "direct"}));
+            assert!(r.get("download_detour").is_none());
+        }
+        let legacy = generate_with(&nodes(), &Settings::default(), None, true);
+        let sets = legacy["route"]["rule_set"].as_array().unwrap();
+        assert!(!sets.is_empty());
+        for r in sets {
+            assert_eq!(r["download_detour"], "direct");
+            assert!(r.get("http_client").is_none());
+        }
     }
 
     #[test]
