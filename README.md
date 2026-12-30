@@ -21,6 +21,8 @@ Single Rust binary with the web UI embedded. SQLite storage. No external service
 - **sing-box 1.12+ output** — modern `rule_set`, `action: "sniff" / "hijack-dns" / "reject"`,
   typed DNS servers, `default_domain_resolver`; no deprecated `geosite:`/`geoip:` inline fields,
   no `block`/`dns-out` outbounds. TUN inbound tuned for SFA (`auto_route`, `strict_route`).
+  Remote rule-sets download via `http_client` on sing-box 1.14+; clients advertising an older
+  core automatically get the legacy `download_detour` field instead.
 - **Native Tailscale endpoint** — `endpoints: [{ "type": "tailscale", ... }]` with hostname,
   `accept_routes`, exit node (+ LAN access), Headscale `control_url`, extra subnet CIDRs and
   MagicDNS (`.ts.net`) routing to `100.100.100.100` via the endpoint.
@@ -180,7 +182,10 @@ Exit-node usage: set `exit_node` (name or IP) and optionally `exit_node_allow_la
   outbound cannot reach on v4-only WLAN/cellular links.
 
 Rule-set binaries are served by the hub's `/ruleset/` mirror (see above), which fetches them from
-the SagerNet `sing-geosite`/`sing-geoip` repositories and caches them on disk.
+the SagerNet `sing-geosite`/`sing-geoip` repositories and caches them on disk. Downloads always go
+direct: sing-box 1.14+ uses `http_client: {"detour": "direct"}`, while 1.12/1.13 clients (detected
+from the User-Agent) keep the legacy `download_detour` field, so no deprecation warning on current
+cores and no unknown-field errors on older ones.
 
 ## Security model
 

@@ -636,6 +636,45 @@ async fn subscription_auth_matrix() {
     );
 }
 
+#[tokio::test]
+async fn subscription_rule_set_download_matches_client_core() {
+    let (app, _state, _dir) = test_app().await;
+    let cookie = setup_admin(&app).await;
+    let tok = create_token(&app, &cookie, "Pixel Phone").await;
+    let token = tok["token"].as_str().unwrap();
+
+    // Pre-1.14 cores reject `http_client`; 1.14+ deprecates `download_detour`
+    // (removed in 1.16). Unknown clients get the current format.
+    for (ua, legacy) in [
+        ("SFA (sing-box 1.12.3; language zh_CN)", true),
+        ("SFA (sing-box 1.13.0; language zh_CN)", true),
+        ("SFA (sing-box 1.14.0; language zh_CN)", false),
+        ("sing-box/1.16.0", false),
+        ("Karing/1.0", false),
+        ("", false),
+    ] {
+        let req = Request::builder()
+            .uri(format!("/sub/{token}"))
+            .header(header::USER_AGENT, ua)
+            .body(Body::empty())
+            .unwrap();
+        let resp = send(&app, req).await;
+        assert_eq!(resp.status(), StatusCode::OK, "ua={ua}");
+        let config: Value = serde_json::from_str(&body_text(resp).await).unwrap();
+        let sets = config["route"]["rule_set"].as_array().unwrap();
+        assert!(!sets.is_empty(), "ua={ua}");
+        for r in sets {
+            if legacy {
+                assert_eq!(r["download_detour"], "direct", "ua={ua}");
+                assert!(r.get("http_client").is_none(), "ua={ua}");
+            } else {
+                assert_eq!(r["http_client"]["detour"], "direct", "ua={ua}");
+                assert!(r.get("download_detour").is_none(), "ua={ua}");
+            }
+        }
+    }
+}
+
 // ---------- upstream pipeline ----------
 
 const URI_LIST: &str = "ss://YWVzLTI1Ni1nY206c3Nwdw@ss.example.com:8388#SS%20HK\nvless://uuid-1@vl.example.com:443?type=ws&path=%2Fws&security=tls&sni=vl.example.com#VL\nvmess://eyJhZGQiOiJ2bS5leGFtcGxlLmNvbSIsInBvcnQiOiI0NDMiLCJpZCI6InV1aWQtdm0iLCJhaWQiOiIwIiwibmV0IjoidGNwIiwicHMiOiJWTSIsInNjeSI6ImF1dG8ifQ==\ntrojan://tjpw@tj.example.com:443?sni=tj.example.com#TJ\nhysteria2://hypw@hy.example.com:8443?sni=hy.example.com#HY2";

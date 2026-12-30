@@ -104,7 +104,8 @@ async fn serve(state: &SharedState, token: Option<String>, headers: &HeaderMap) 
         }
     }
     let base = base_url(headers, state.config.trust_proxy);
-    let config = match build_config(state, base.as_deref()).await {
+    let legacy = needs_legacy_download(headers);
+    let config = match build_config(state, base.as_deref(), legacy).await {
         Ok(c) => c,
         Err(e) => {
             tracing::error!("config generation failed: {e:#}");
@@ -156,8 +157,83 @@ fn unauthorized() -> Response {
         .into_response()
 }
 
-async fn build_config(state: &SharedState, base_url: Option<&str>) -> anyhow::Result<Value> {
+async fn build_config(
+    state: &SharedState,
+    base_url: Option<&str>,
+    legacy_rule_set_download: bool,
+) -> anyhow::Result<Value> {
     let settings = db::load_settings(&state.pool).await?;
     let nodes = refresh::collect_nodes(&state.pool, &settings).await?;
-    Ok(crate::singbox::generate(&nodes, &settings, base_url))
+    Ok(crate::singbox::generate_with(
+        &nodes,
+        &settings,
+        base_url,
+        legacy_rule_set_download,
+    ))
+}
+
+/// Pre-1.14 cores reject the `http_client` rule-set option, so they keep the
+/// legacy `download_detour` field. 1.14+ deprecates that field (removed in
+/// 1.16), so anything else — including unknown clients — gets `http_client`.
+fn needs_legacy_download(headers: &HeaderMap) -> bool {
+    singbox_core_version(headers).is_some_and(|v| v < (1, 14))
+}
+
+/// sing-box core version advertised in the client's User-Agent, e.g.
+/// `SFA (sing-box 1.12.3; language zh_CN)` or `sing-box/1.14.0`.
+fn singbox_core_version(headers: &HeaderMap) -> Option<(u64, u64)> {
+    let ua = headers.get(header::USER_AGENT)?.to_str().ok()?;
+    let mut rest = ua;
+    while let Some(pos) = rest.find("sing-box") {
+        rest = &rest[pos + "sing-box".len()..];
+        let digits = rest.trim_start_matches([' ', '/']);
+        if let Some(version) = parse_major_minor(digits) {
+            return Some(version);
+        }
+    }
+    None
+}
+
+fn parse_major_minor(s: &str) -> Option<(u64, u64)> {
+    let (major, rest) = s.split_once('.')?;
+    let minor: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn legacy_for(ua: &str) -> bool {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::USER_AGENT, ua.parse().unwrap());
+        needs_legacy_download(&headers)
+    }
+
+    #[test]
+    fn legacy_download_only_for_pre_1_14_cores() {
+        assert!(legacy_for("SFA (sing-box 1.12.3; language zh_CN)"));
+        assert!(legacy_for("SFA (sing-box 1.13.0; language en_US)"));
+        assert!(legacy_for("sing-box/1.13.9"));
+        assert!(!legacy_for("SFA (sing-box 1.14.0; language zh_CN)"));
+        assert!(!legacy_for("sing-box/1.16.0"));
+        assert!(!legacy_for("sing-box 2.0.1"));
+        assert!(!legacy_for("sing-box/1.14.0-beta.1"));
+        // Unknown or absent User-Agent: assume a current core.
+        assert!(!legacy_for("Karing/1.2.3"));
+        assert!(!legacy_for("curl/8.0"));
+        assert!(!legacy_for("sing-box"));
+        assert!(!legacy_for("sing-box/abc"));
+        assert!(!needs_legacy_download(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn core_version_parses_first_valid_marker() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::USER_AGENT,
+            "SFA (sing-box 1.12.3; language zh_CN)".parse().unwrap(),
+        );
+        assert_eq!(singbox_core_version(&headers), Some((1, 12)));
+    }
 }
